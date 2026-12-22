@@ -19,6 +19,7 @@ else()
 endif()
 option(RME_BUILD_TESTS "Build GoogleTest based tests (Linux/POSIX test harness)" ${RME_BUILD_TESTS_DEFAULT})
 option(RME_ENABLE_WARNINGS "Enable compiler warnings for project targets" ON)
+set(RME_TEST_QPA_PLATFORM "offscreen" CACHE STRING "Qt platform for GUI tests (use xcb with Xvfb for OpenGL)")
 
 include(GNUInstallDirs)
 enable_testing()
@@ -201,7 +202,7 @@ if(RME_BUILD_TESTS)
                 )
                 add_test(NAME rme_gui_tests COMMAND rme_gui_tests)
                 set_tests_properties(rme_gui_tests PROPERTIES
-                    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_SCALE_FACTOR=1"
+                    ENVIRONMENT "QT_QPA_PLATFORM=${RME_TEST_QPA_PLATFORM};QT_SCALE_FACTOR=1"
                     LABELS gui
                     TIMEOUT 120
                 )
