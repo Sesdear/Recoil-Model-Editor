@@ -9,6 +9,7 @@
 #include "project/ProjectIO.h"
 #include "scripting/ScriptGenerator.h"
 #include "scripting/ScriptTypes.h"
+#include "scripting/UnitModes.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -617,6 +618,394 @@ void ScriptingUiTest::generateAllValidationAndProjectRoundtrip() {
     QVERIFY2(logText.contains(QStringLiteral("Проверка конфигурации")), qPrintable(logText));
     QVERIFY2(logText.contains(QStringLiteral("health")), qPrintable(logText));
     QVERIFY2(logText.contains(QStringLiteral("footprintX")), qPrintable(logText));
+}
+
+void ScriptingUiTest::unitModeSelectionVisibilityAndConfirmation() {
+    rme::Model model = makeScriptUiModel();
+    model.scripting.unit = rme::UnitConfig{};
+    model.scripting.unit.internalName = "unit";
+    model.scripting.unit.displayName = "Unit";
+    model.scripting.unit.modelName = "unit.s3o";
+    model.scripting.unit.scriptName = "unit.lua";
+
+    GuiFixture f(model);
+    f.showAndActivate();
+    activateScriptsDock(f);
+    rme::ui::ScriptsPanel* panel = scriptsPanel(f);
+    QVERIFY(panel != nullptr);
+    QPushButton* visualButton = panelButton(panel, "rmeScriptVisualModeButton");
+    QVERIFY(visualButton != nullptr);
+    visualButton->click();
+    processEvents();
+
+    rme::ui::UnitVisualForm* form = panel->findChild<rme::ui::UnitVisualForm*>();
+    QVERIFY(form != nullptr);
+    QComboBox* modeCombo = form->findChild<QComboBox*>(QStringLiteral("rmeUnitModeCombo"));
+    QLabel* description = form->findChild<QLabel*>(QStringLiteral("rmeUnitModeDescription"));
+    QLabel* note = form->findChild<QLabel*>(QStringLiteral("rmeUnitModeUnsupportedNote"));
+    QWidget* confirm = form->findChild<QWidget*>(QStringLiteral("rmeUnitModeConfirmPanel"));
+    QPushButton* applyButton = form->findChild<QPushButton*>(QStringLiteral("rmeUnitModeApplyButton"));
+    QPushButton* keepButton = form->findChild<QPushButton*>(QStringLiteral("rmeUnitModeKeepButton"));
+    QPushButton* cancelButton = form->findChild<QPushButton*>(QStringLiteral("rmeUnitModeCancelButton"));
+    QCheckBox* canMove = form->findChild<QCheckBox*>(QStringLiteral("rmeUnitCanMoveCheck"));
+    QCheckBox* canAttack = form->findChild<QCheckBox*>(QStringLiteral("rmeUnitCanAttackCheck"));
+    QCheckBox* canGuard = form->findChild<QCheckBox*>(QStringLiteral("rmeUnitCanGuardCheck"));
+    QCheckBox* canPatrol = form->findChild<QCheckBox*>(QStringLiteral("rmeUnitCanPatrolCheck"));
+    QCheckBox* builder = form->findChild<QCheckBox*>(QStringLiteral("rmeUnitBuilderCheck"));
+    QCheckBox* reclaimable = form->findChild<QCheckBox*>(QStringLiteral("rmeUnitReclaimableCheck"));
+    QCheckBox* repairable = form->findChild<QCheckBox*>(QStringLiteral("rmeUnitRepairableCheck"));
+    QDoubleSpinBox* healthSpin = form->findChild<QDoubleSpinBox*>(QStringLiteral("rmeUnitHealthSpin"));
+    QDoubleSpinBox* speedSpin = form->findChild<QDoubleSpinBox*>(QStringLiteral("rmeUnitSpeedSpin"));
+    QLineEdit* movementClass = form->findChild<QLineEdit*>(QStringLiteral("rmeUnitMovementClassEdit"));
+    QSpinBox* footprintX = form->findChild<QSpinBox*>(QStringLiteral("rmeUnitFootprintXSpin"));
+    QWidget* weaponsGroup = form->findChild<QWidget*>(QStringLiteral("rmeUnitWeaponsGroup"));
+    QLabel* weaponsSummary = form->findChild<QLabel*>(QStringLiteral("rmeUnitWeaponsSummary"));
+    QVERIFY(modeCombo != nullptr);
+    QVERIFY(description != nullptr);
+    QVERIFY(note != nullptr);
+    QVERIFY(confirm != nullptr);
+    QVERIFY(applyButton != nullptr);
+    QVERIFY(keepButton != nullptr);
+    QVERIFY(cancelButton != nullptr);
+    QVERIFY(canMove != nullptr);
+    QVERIFY(canAttack != nullptr);
+    QVERIFY(canGuard != nullptr);
+    QVERIFY(canPatrol != nullptr);
+    QVERIFY(builder != nullptr);
+    QVERIFY(reclaimable != nullptr);
+    QVERIFY(repairable != nullptr);
+    QVERIFY(healthSpin != nullptr);
+    QVERIFY(speedSpin != nullptr);
+    QVERIFY(movementClass != nullptr);
+    QVERIFY(footprintX != nullptr);
+    QVERIFY(weaponsGroup != nullptr);
+    QVERIFY(weaponsSummary != nullptr);
+
+    QCOMPARE(modeCombo->count(), static_cast<int>(rme::allUnitModes().size()));
+    QCOMPARE(modeCombo->count(), 7);
+    for (rme::UnitMode mode : rme::allUnitModes()) {
+        const int index = modeCombo->findData(QString::fromLatin1(rme::unitModeKey(mode)));
+        QVERIFY2(index >= 0, rme::unitModeKey(mode));
+        QVERIFY(!modeCombo->itemText(index).isEmpty());
+    }
+    QVERIFY(confirm->isHidden());
+    QVERIFY(!description->text().trimmed().isEmpty());
+
+    // 1. Fresh Building: immobile default without confirmation, movement
+    // details hidden, footprint/abilities/collision-related stats visible.
+    modeCombo->setCurrentIndex(modeCombo->findData(QStringLiteral("building")));
+    processEvents();
+    QVERIFY(confirm->isHidden());
+    QCOMPARE(form->config().mode, rme::UnitMode::Building);
+    QVERIFY(!form->config().canMove);
+    QVERIFY(!canMove->isChecked());
+    QVERIFY(speedSpin->isHidden());
+    QVERIFY(movementClass->isHidden());
+    QVERIFY(!footprintX->isHidden());
+    QVERIFY(!canAttack->isHidden());
+    QVERIFY(!canGuard->isHidden());
+    QVERIFY(!canPatrol->isHidden());
+    QVERIFY(!builder->isHidden());
+    QVERIFY(!note->isHidden());
+    QVERIFY(note->text().contains(QStringLiteral("yardMap")));
+    QCOMPARE(f.context()->document().model().scripting.unit.mode, rme::UnitMode::Building);
+    QVERIFY(!f.context()->document().model().scripting.unit.canMove);
+
+    healthSpin->setValue(250.0);
+    processEvents();
+    QCOMPARE(healthSpin->value(), 250.0);
+
+    // 5. Switch after filling values: confirmation with Cancel/Keep/Apply.
+    const int combatIndex = modeCombo->findData(QStringLiteral("combat_unit"));
+    modeCombo->setCurrentIndex(combatIndex);
+    processEvents();
+    QVERIFY(!confirm->isHidden());
+    cancelButton->click();
+    processEvents();
+    QVERIFY(confirm->isHidden());
+    QCOMPARE(form->config().mode, rme::UnitMode::Building);
+    QCOMPARE(modeCombo->currentData().toString(), QStringLiteral("building"));
+    QCOMPARE(healthSpin->value(), 250.0);
+    QVERIFY(!f.context()->document().model().scripting.unit.canMove);
+
+    modeCombo->setCurrentIndex(combatIndex);
+    processEvents();
+    QVERIFY(!confirm->isHidden());
+    keepButton->click();
+    processEvents();
+    QVERIFY(confirm->isHidden());
+    QCOMPARE(form->config().mode, rme::UnitMode::CombatUnit);
+    QVERIFY(!form->config().canMove);
+    QCOMPARE(healthSpin->value(), 250.0);
+    // 2. Combat Unit shows weapon settings without creating WeaponDefs.
+    QVERIFY(!weaponsGroup->isHidden());
+    QVERIFY(!weaponsSummary->text().trimmed().isEmpty());
+    QVERIFY(!canAttack->isHidden());
+    QVERIFY(!speedSpin->isHidden());
+    QVERIFY(builder->isHidden());
+    QVERIFY(f.context()->document().model().scripting.files.empty());
+    QCOMPARE(f.context()->document().model().scripting.unit.mode, rme::UnitMode::CombatUnit);
+
+    // Repeated selection of the same mode never resets values.
+    canAttack->setChecked(true);
+    processEvents();
+    healthSpin->setValue(275.0);
+    processEvents();
+    modeCombo->setCurrentIndex(combatIndex);
+    processEvents();
+    QVERIFY(canAttack->isChecked());
+    QCOMPARE(healthSpin->value(), 275.0);
+
+    // 3. Non-Combat Unit: attack off by default, no automatic WeaponDef.
+    modeCombo->setCurrentIndex(modeCombo->findData(QStringLiteral("non_combat_unit")));
+    processEvents();
+    QVERIFY(!confirm->isHidden());
+    applyButton->click();
+    processEvents();
+    QVERIFY(confirm->isHidden());
+    QCOMPARE(form->config().mode, rme::UnitMode::NonCombatUnit);
+    QVERIFY(!form->config().canAttack);
+    QVERIFY(!canAttack->isChecked());
+    QVERIFY(canGuard->isHidden());
+    QVERIFY(canPatrol->isHidden());
+    QVERIFY(!builder->isHidden());
+    QVERIFY(!builder->isChecked());
+    QVERIFY(!speedSpin->isHidden());
+    QVERIFY(!reclaimable->isHidden());
+    QVERIFY(weaponsGroup->isHidden());
+    QCOMPARE(healthSpin->value(), 275.0);
+    const rme::Model nonCombatModel = f.context()->document().model();
+    QCOMPARE(nonCombatModel.scripting.unit.mode, rme::UnitMode::NonCombatUnit);
+    const auto generated = rme::generateAllScriptContents(nonCombatModel, nonCombatModel.scripting);
+    for (const rme::GeneratedScript& script : generated) {
+        QVERIFY(script.kind != rme::ScriptFileKind::WeaponDefs);
+    }
+
+    // 4. Builder: supported construction/repair fields are available.
+    modeCombo->setCurrentIndex(modeCombo->findData(QStringLiteral("builder")));
+    processEvents();
+    QVERIFY(!confirm->isHidden());
+    applyButton->click();
+    processEvents();
+    QVERIFY(confirm->isHidden());
+    QCOMPARE(form->config().mode, rme::UnitMode::Builder);
+    QVERIFY(!builder->isHidden());
+    QVERIFY(builder->isChecked());
+    QVERIFY(!reclaimable->isHidden());
+    QVERIFY(!repairable->isHidden());
+    QVERIFY(canAttack->isHidden());
+    QVERIFY(!note->isHidden());
+    QVERIFY(note->text().contains(QStringLiteral("buildDistance")));
+    QCOMPARE(f.context()->document().model().scripting.unit.mode, rme::UnitMode::Builder);
+
+    // Aircraft/Naval only offer common verified fields and mark specifics
+    // as unsupported/deferred.
+    modeCombo->setCurrentIndex(modeCombo->findData(QStringLiteral("aircraft")));
+    processEvents();
+    QVERIFY(!confirm->isHidden());
+    applyButton->click();
+    processEvents();
+    QCOMPARE(form->config().mode, rme::UnitMode::Aircraft);
+    QVERIFY(!note->isHidden());
+    QVERIFY(note->text().contains(QStringLiteral("Aircraft")));
+    QVERIFY(!builder->isHidden());
+    QVERIFY(!builder->isChecked());
+    QVERIFY(form->findChild<QCheckBox*>(QStringLiteral("rmeUnitCanFlyCheck")) == nullptr);
+
+    // Aircraft -> Naval Unit has the same safe defaults, so no value change
+    // confirmation is needed; the mode itself is applied immediately.
+    modeCombo->setCurrentIndex(modeCombo->findData(QStringLiteral("naval_unit")));
+    processEvents();
+    QVERIFY(confirm->isHidden());
+    QCOMPARE(form->config().mode, rme::UnitMode::NavalUnit);
+    QVERIFY(!note->isHidden());
+    QVERIFY(note->text().contains(QStringLiteral("Naval")));
+    QVERIFY(form->findChild<QWidget*>(QStringLiteral("rmeUnitFloaterCheck")) == nullptr);
+
+    // Custom changes only the mode and shows the common field set.
+    modeCombo->setCurrentIndex(modeCombo->findData(QStringLiteral("custom")));
+    processEvents();
+    QVERIFY(confirm->isHidden());
+    QCOMPARE(form->config().mode, rme::UnitMode::Custom);
+    QVERIFY(!canMove->isHidden());
+    QVERIFY(!speedSpin->isHidden());
+    QVERIFY(!canAttack->isHidden());
+    QVERIFY(!canGuard->isHidden());
+    QVERIFY(!canPatrol->isHidden());
+    QVERIFY(!builder->isHidden());
+    QVERIFY(!reclaimable->isHidden());
+    QVERIFY(!repairable->isHidden());
+    QVERIFY(weaponsGroup->isHidden());
+    QCOMPARE(healthSpin->value(), 275.0);
+    QCOMPARE(f.context()->document().model().scripting.unit.mode, rme::UnitMode::Custom);
+}
+
+void ScriptingUiTest::unitModeRoundtripPreservesCustomLua() {
+    const QString customCode = QStringLiteral(
+        "-- Manual header\n"
+        "local function helper()\n"
+        "    return 1\n"
+        "end\n"
+        "local unitDef = {\n"
+        "    name = \"unit\",\n"
+        "    humanName = \"Tank\",\n"
+        "    health = 100,\n"
+        "    speed = 12,\n"
+        "    customField = \"keep me\",\n"
+        "    onCreated = function(unitID)\n"
+        "        return helper()\n"
+        "    end,\n"
+        "}\n"
+        "-- Manual footer\n"
+        "return { unit = unitDef }\n");
+
+    GuiFixture f(makeUnitDefWorkspaceModel(customCode.toStdString()));
+    f.showAndActivate();
+    activateScriptsDock(f);
+    rme::ui::ScriptsPanel* panel = scriptsPanel(f);
+    QVERIFY(panel != nullptr);
+    selectScriptFile(panel, "units/unit.lua");
+    processEvents();
+    QPushButton* visualButton = panelButton(panel, "rmeScriptVisualModeButton");
+    QVERIFY(visualButton != nullptr);
+    visualButton->click();
+    processEvents();
+
+    rme::ui::UnitVisualForm* form = panel->findChild<rme::ui::UnitVisualForm*>();
+    QVERIFY(form != nullptr);
+    QComboBox* modeCombo = form->findChild<QComboBox*>(QStringLiteral("rmeUnitModeCombo"));
+    QDoubleSpinBox* healthSpin = form->findChild<QDoubleSpinBox*>(QStringLiteral("rmeUnitHealthSpin"));
+    QWidget* confirm = form->findChild<QWidget*>(QStringLiteral("rmeUnitModeConfirmPanel"));
+    QPushButton* applyButton = form->findChild<QPushButton*>(QStringLiteral("rmeUnitModeApplyButton"));
+    QVERIFY(modeCombo != nullptr);
+    QVERIFY(healthSpin != nullptr);
+    QVERIFY(confirm != nullptr);
+    QVERIFY(applyButton != nullptr);
+
+    healthSpin->setValue(250.0);
+    processEvents();
+    modeCombo->setCurrentIndex(modeCombo->findData(QStringLiteral("building")));
+    processEvents();
+    QVERIFY(!confirm->isHidden());
+    applyButton->click();
+    processEvents();
+    QVERIFY(confirm->isHidden());
+    QCOMPARE(form->config().mode, rme::UnitMode::Building);
+    QCOMPARE(f.context()->document().model().scripting.unit.mode, rme::UnitMode::Building);
+    QVERIFY(!f.context()->document().model().scripting.unit.canMove);
+
+    QPushButton* codeButton = panelButton(panel, "rmeScriptCodeModeButton");
+    QVERIFY(codeButton != nullptr);
+    codeButton->click();
+    processEvents();
+    rme::ui::LuaCodeEditor* editor = currentScriptEditor(panel);
+    QVERIFY(editor != nullptr);
+    const QString updated = editor->luaText();
+    QVERIFY2(updated.contains(QStringLiteral("-- Manual header")), qPrintable(updated));
+    QVERIFY(updated.contains(QStringLiteral("-- Manual footer")));
+    QVERIFY(updated.contains(QStringLiteral("customField = \"keep me\"")));
+    QVERIFY(updated.contains(QStringLiteral("onCreated = function(unitID)")));
+    QVERIFY(updated.contains(QStringLiteral("local function helper()")));
+    QVERIFY(updated.contains(QStringLiteral("canMove = false")));
+    QVERIFY(updated.contains(QStringLiteral("canAttack = false")));
+    QVERIFY(updated.contains(QStringLiteral("builder = false")));
+    QVERIFY(updated.contains(QStringLiteral("health = 250")));
+    QVERIFY(!updated.contains(QStringLiteral("mode =")));
+    QVERIFY(!updated.contains(QStringLiteral("unitType =")));
+    QCOMPARE(updated.count(QStringLiteral("health =")), 1);
+    QCOMPARE(updated.count(QStringLiteral("return { unit = unitDef }")), 1);
+
+    // 6. Save the project, close it and reopen: mode and user Lua survive.
+    QTemporaryDir tempDir;
+    QVERIFY(tempDir.isValid());
+    const QString projectPath = tempDir.filePath(QStringLiteral("modes_roundtrip.rmodel"));
+    auto saved = rme::project::saveProjectFile(f.context()->document().model(),
+                                               projectPath.toStdString());
+    QVERIFY(saved.ok());
+    auto loaded = rme::project::loadProjectFile(projectPath.toStdString());
+    QVERIFY(loaded.ok());
+    QCOMPARE(loaded->scripting.unit.mode, rme::UnitMode::Building);
+    QVERIFY(!loaded->scripting.unit.canMove);
+    QCOMPARE(loaded->scripting.unit.health, 250.0f);
+    const rme::ScriptFile* loadedFile =
+        rme::findScriptFile(loaded->scripting, "units/unit.lua");
+    QVERIFY(loadedFile != nullptr);
+    const QString loadedContent = QString::fromStdString(loadedFile->content);
+    QVERIFY(loadedContent.contains(QStringLiteral("-- Manual header")));
+    QVERIFY(loadedContent.contains(QStringLiteral("customField = \"keep me\"")));
+    QVERIFY(loadedContent.contains(QStringLiteral("canMove = false")));
+    QVERIFY(!loadedContent.contains(QStringLiteral("mode =")));
+
+    GuiFixture reopened(*loaded);
+    reopened.showAndActivate();
+    activateScriptsDock(reopened);
+    rme::ui::ScriptsPanel* reopenedPanel = scriptsPanel(reopened);
+    QVERIFY(reopenedPanel != nullptr);
+    selectScriptFile(reopenedPanel, "units/unit.lua");
+    QPushButton* reopenedVisual = panelButton(reopenedPanel, "rmeScriptVisualModeButton");
+    QVERIFY(reopenedVisual != nullptr);
+    reopenedVisual->click();
+    processEvents();
+    rme::ui::UnitVisualForm* reopenedForm =
+        reopenedPanel->findChild<rme::ui::UnitVisualForm*>();
+    QVERIFY(reopenedForm != nullptr);
+    QComboBox* reopenedMode =
+        reopenedForm->findChild<QComboBox*>(QStringLiteral("rmeUnitModeCombo"));
+    QDoubleSpinBox* reopenedHealth =
+        reopenedForm->findChild<QDoubleSpinBox*>(QStringLiteral("rmeUnitHealthSpin"));
+    QCheckBox* reopenedCanMove =
+        reopenedForm->findChild<QCheckBox*>(QStringLiteral("rmeUnitCanMoveCheck"));
+    QVERIFY(reopenedMode != nullptr);
+    QVERIFY(reopenedHealth != nullptr);
+    QVERIFY(reopenedCanMove != nullptr);
+    QCOMPARE(reopenedMode->currentData().toString(), QStringLiteral("building"));
+    QCOMPARE(reopenedHealth->value(), 250.0);
+    QVERIFY(!reopenedCanMove->isChecked());
+}
+
+void ScriptingUiTest::unitModeDefGenerationFiltersFields() {
+    rme::Model model = makeScriptUiModel();
+    model.scripting.unit = rme::applyUnitModeDefaults(rme::UnitConfig{}, rme::UnitMode::Builder);
+    model.scripting.unit.internalName = "unit";
+    model.scripting.unit.displayName = "Builder";
+    model.scripting.unit.modelName = "unit.s3o";
+    model.scripting.unit.scriptName = "unit.lua";
+
+    GuiFixture f(model);
+    f.showAndActivate();
+    activateScriptsDock(f);
+    rme::ui::ScriptsPanel* panel = scriptsPanel(f);
+    QVERIFY(panel != nullptr);
+    QPushButton* generate = panelButton(panel, "rmeScriptGenerateButton");
+    QVERIFY(generate != nullptr);
+    generate->click();
+    processEvents();
+
+    const rme::ScriptFile* generated =
+        rme::findScriptFile(f.context()->document().model().scripting, "units/unit.lua");
+    QVERIFY(generated != nullptr);
+    QCOMPARE(generated->kind, rme::ScriptFileKind::UnitDef);
+    const QString lua = QString::fromStdString(generated->content);
+    QVERIFY2(lua.contains(QStringLiteral("local unitDef")), qPrintable(lua));
+    QVERIFY(lua.contains(QStringLiteral("builder = true")));
+    QVERIFY(lua.contains(QStringLiteral("reclaimable = true")));
+    QVERIFY(lua.contains(QStringLiteral("repairable = true")));
+    QVERIFY(lua.contains(QStringLiteral("canMove = true")));
+    QVERIFY(!lua.contains(QStringLiteral("canAttack")));
+    QVERIFY(!lua.contains(QStringLiteral("canGuard")));
+    QVERIFY(!lua.contains(QStringLiteral("canPatrol")));
+    QVERIFY(!lua.contains(QStringLiteral("buildDistance")));
+    QVERIFY(!lua.contains(QStringLiteral("buildSpeed")));
+    QVERIFY(!lua.contains(QStringLiteral("workertime")));
+    QVERIFY(!lua.contains(QStringLiteral("mode =")));
+    QVERIFY(!lua.contains(QStringLiteral("unitType =")));
+    QVERIFY(lua.contains(QStringLiteral("-- <<< RME AUTO-GENERATED END")));
+
+    bool hasWeaponDefs = false;
+    for (const rme::ScriptFile& script : f.context()->document().model().scripting.files) {
+        if (script.kind == rme::ScriptFileKind::WeaponDefs) hasWeaponDefs = true;
+    }
+    QVERIFY(!hasWeaponDefs);
 }
 
 void ScriptingUiTest::fullWorkspaceExpandHidesAndRestoresDocks() {

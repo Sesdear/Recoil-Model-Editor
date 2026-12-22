@@ -2,6 +2,7 @@
 
 #include "core/Validation.h"
 #include "project/ZipArchive.h"
+#include "scripting/UnitModes.h"
 
 #include <nlohmann/json.hpp>
 
@@ -399,7 +400,8 @@ bool unitConfigEquals(const UnitConfig& a, const UnitConfig& b) {
            a.rSpeed == b.rSpeed && a.maxAcc == b.maxAcc && a.maxDec == b.maxDec &&
            a.turnRate == b.turnRate && a.turnInPlace == b.turnInPlace &&
            a.canAttack == b.canAttack && a.canGuard == b.canGuard && a.canPatrol == b.canPatrol &&
-           a.builder == b.builder && a.reclaimable == b.reclaimable && a.repairable == b.repairable;
+           a.builder == b.builder && a.reclaimable == b.reclaimable && a.repairable == b.repairable &&
+           a.mode == b.mode;
 }
 
 bool generatorSettingsEqual(const GeneratorSettings& a, const GeneratorSettings& b) {
@@ -421,6 +423,7 @@ bool scriptingIsDefault(const ScriptingState& s) {
 
 Json unitConfigToJson(const UnitConfig& u) {
     Json ju = Json::object();
+    ju["mode"] = unitModeKey(u.mode);
     ju["internalName"] = u.internalName;
     ju["displayName"] = u.displayName;
     ju["description"] = u.description;
@@ -1049,6 +1052,11 @@ UnitConfig unitConfigFromJson(const Json& j, const std::string& ctx) {
     u.builder = optionalBoolField(j, "builder", ctx, u.builder);
     u.reclaimable = optionalBoolField(j, "reclaimable", ctx, u.reclaimable);
     u.repairable = optionalBoolField(j, "repairable", ctx, u.repairable);
+    if (const auto modeIt = j.find("mode"); modeIt != j.end()) {
+        const std::string modeKey = asString(*modeIt, ctx + ".mode");
+        UnitMode parsedMode = UnitMode::Custom;
+        if (parseUnitModeKey(modeKey, parsedMode)) u.mode = parsedMode;
+    }
     sanitizeUnitConfig(u);
     return u;
 }

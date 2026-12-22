@@ -4,6 +4,7 @@
 #include "core/Geometry.h"
 #include "scripting/ScriptProtection.h"
 #include "scripting/ScriptTypes.h"
+#include "scripting/UnitModes.h"
 
 #include <charconv>
 #include <cmath>
@@ -237,6 +238,7 @@ std::string generateUnitDefLua(const Model& model, std::vector<Diagnostic>* diag
     } else {
         scriptName = normalizeScriptValue(scriptName, id.scriptBaseName);
     }
+    const UnitModeVisibility visibility = unitModeVisibility(config.mode);
     const std::string movementClass = trimCopy(config.movementClass);
     const std::string icon = trimCopy(config.icon);
     const std::string category = trimCopy(config.category);
@@ -284,21 +286,35 @@ std::string generateUnitDefLua(const Model& model, std::vector<Diagnostic>* diag
     out << "    footprintZ = " << config.footprintZ << ",\n";
     out << "    sightDistance = " << luaNumber(config.sightDistance) << ",\n";
     out << "    canMove = " << (config.canMove ? "true" : "false") << ",\n";
-    if (!movementClass.empty()) {
-        out << "    movementClass = " << luaQuote(movementClass) << ",\n";
+    if (visibility.movementDetails) {
+        if (!movementClass.empty()) {
+            out << "    movementClass = " << luaQuote(movementClass) << ",\n";
+        }
+        out << "    speed = " << luaNumber(config.speed) << ",\n";
+        out << "    rSpeed = " << luaNumber(config.rSpeed) << ",\n";
+        out << "    maxAcc = " << luaNumber(config.maxAcc) << ",\n";
+        out << "    maxDec = " << luaNumber(config.maxDec) << ",\n";
+        out << "    turnRate = " << luaNumber(config.turnRate) << ",\n";
+        out << "    turnInPlace = " << (config.turnInPlace ? "true" : "false") << ",\n";
     }
-    out << "    speed = " << luaNumber(config.speed) << ",\n";
-    out << "    rSpeed = " << luaNumber(config.rSpeed) << ",\n";
-    out << "    maxAcc = " << luaNumber(config.maxAcc) << ",\n";
-    out << "    maxDec = " << luaNumber(config.maxDec) << ",\n";
-    out << "    turnRate = " << luaNumber(config.turnRate) << ",\n";
-    out << "    turnInPlace = " << (config.turnInPlace ? "true" : "false") << ",\n";
-    out << "    canAttack = " << (config.canAttack ? "true" : "false") << ",\n";
-    out << "    canGuard = " << (config.canGuard ? "true" : "false") << ",\n";
-    out << "    canPatrol = " << (config.canPatrol ? "true" : "false") << ",\n";
-    out << "    builder = " << (config.builder ? "true" : "false") << ",\n";
-    out << "    reclaimable = " << (config.reclaimable ? "true" : "false") << ",\n";
-    out << "    repairable = " << (config.repairable ? "true" : "false") << ",\n";
+    if (visibility.canAttack) {
+        out << "    canAttack = " << (config.canAttack ? "true" : "false") << ",\n";
+    }
+    if (visibility.canGuard) {
+        out << "    canGuard = " << (config.canGuard ? "true" : "false") << ",\n";
+    }
+    if (visibility.canPatrol) {
+        out << "    canPatrol = " << (config.canPatrol ? "true" : "false") << ",\n";
+    }
+    if (visibility.builder) {
+        out << "    builder = " << (config.builder ? "true" : "false") << ",\n";
+    }
+    if (visibility.reclaimable) {
+        out << "    reclaimable = " << (config.reclaimable ? "true" : "false") << ",\n";
+    }
+    if (visibility.repairable) {
+        out << "    repairable = " << (config.repairable ? "true" : "false") << ",\n";
+    }
     appendCollisionFields(out, model, diagnostics);
     out << "    " << kAutoEndMarker << "\n";
     out << "}\n\n";
@@ -308,6 +324,13 @@ std::string generateUnitDefLua(const Model& model, std::vector<Diagnostic>* diag
         out << "return { [" << luaQuote(unitId) << "] = unitDef }\n";
     }
 
+    if (config.mode == UnitMode::Aircraft || config.mode == UnitMode::NavalUnit) {
+        addDiagnostic(diagnostics,
+                      Diagnostic::warning(
+                          std::string("Unit mode '") + unitModeDisplayName(config.mode) +
+                          "' only emits verified common UnitDef fields; mode-specific fields are "
+                          "not supported by this editor yet and were not generated."));
+    }
     addDiagnostic(diagnostics,
                   Diagnostic::warning(
                       "Generated UnitDef is minimal: add game-specific fields (builder, buildPic, "

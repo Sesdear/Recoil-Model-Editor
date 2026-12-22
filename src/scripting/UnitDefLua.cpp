@@ -4,6 +4,7 @@
 #include "exporters/LuaExport.h"
 #include "scripting/LuaSyntax.h"
 #include "scripting/ScriptProtection.h"
+#include "scripting/UnitModes.h"
 
 #include <algorithm>
 #include <cctype>
@@ -688,6 +689,27 @@ std::string formatFieldValue(const FieldSpec& spec, const UnitConfig& config) {
         }
     }
     return "nil";
+}
+
+bool unitFieldVisibleForMode(const UnitModeVisibility& visibility, UnitField field) {
+    switch (field) {
+        case UnitField::MovementClass:
+        case UnitField::Speed:
+        case UnitField::RSpeed:
+        case UnitField::MaxAcc:
+        case UnitField::MaxDec:
+        case UnitField::TurnRate:
+        case UnitField::TurnInPlace:
+            return visibility.movementDetails;
+        case UnitField::CanAttack: return visibility.canAttack;
+        case UnitField::CanGuard: return visibility.canGuard;
+        case UnitField::CanPatrol: return visibility.canPatrol;
+        case UnitField::Builder: return visibility.builder;
+        case UnitField::Reclaimable: return visibility.reclaimable;
+        case UnitField::Repairable: return visibility.repairable;
+        default:
+            return true;
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1512,6 +1534,7 @@ bool updateUnitDefLuaFields(const std::string& code, const UnitConfig& config,
 
     UnitConfig normalized = config;
     sanitizeUnitConfig(normalized);
+    const UnitModeVisibility visibility = unitModeVisibility(normalized.mode);
 
     const std::vector<LuaTok>& tokens = analysis.tokens;
     std::vector<Replacement> replacements;
@@ -1539,6 +1562,7 @@ bool updateUnitDefLuaFields(const std::string& code, const UnitConfig& config,
                 trimCopy(normalized.movementClass).empty()) {
                 continue;
             }
+            if (!unitFieldVisibleForMode(visibility, spec.field)) continue;
             missingFields.push_back(&spec);
         }
     }

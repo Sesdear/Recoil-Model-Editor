@@ -2612,6 +2612,7 @@ struct ScriptsPanel::Impl {
         }
         visualSyncing = true;
         visualForm->setModelCollisionSummary(m);
+        visualForm->setModelWeaponSummary(m);
         visualForm->setConfig(config);
         if (warning.isEmpty()) {
             visualForm->setWarning(QString());

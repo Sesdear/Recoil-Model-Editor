@@ -132,6 +132,9 @@ private slots:
     void staleNoticeAppearsAfterModelChange();
     void visualModeSyncsFieldsPreservesCustomCodeAndWarnsOnUnsafeSource();
     void generateAllValidationAndProjectRoundtrip();
+    void unitModeSelectionVisibilityAndConfirmation();
+    void unitModeRoundtripPreservesCustomLua();
+    void unitModeDefGenerationFiltersFields();
     void fullWorkspaceExpandHidesAndRestoresDocks();
 };
 

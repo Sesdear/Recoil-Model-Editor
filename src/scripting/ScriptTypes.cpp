@@ -1,5 +1,7 @@
 #include "scripting/ScriptTypes.h"
 
+#include "scripting/UnitModes.h"
+
 #include "collision/CollisionVolumes.h"
 #include "core/Geometry.h"
 #include "core/Model.h"
@@ -246,6 +248,19 @@ void sanitizeUnitConfig(UnitConfig& config) {
     if (!std::isfinite(config.maxDec) || config.maxDec < 0.0f) config.maxDec = 0.0f;
     if (!std::isfinite(config.turnRate) || config.turnRate < 0.0f) config.turnRate = 0.0f;
     config.internalName = sanitizeIdentifier(config.internalName, "unit");
+    switch (config.mode) {
+        case UnitMode::Building:
+        case UnitMode::CombatUnit:
+        case UnitMode::NonCombatUnit:
+        case UnitMode::Builder:
+        case UnitMode::Aircraft:
+        case UnitMode::NavalUnit:
+        case UnitMode::Custom:
+            break;
+        default:
+            config.mode = UnitMode::Custom;
+            break;
+    }
 }
 
 ScriptFile* findScriptFile(ScriptingState& state, const std::string& path) {
@@ -414,6 +429,9 @@ std::string computeModelFingerprint(const Model& model) {
     appendBool(data, u.builder);
     appendBool(data, u.reclaimable);
     appendBool(data, u.repairable);
+    // Keep fingerprints of legacy/default Custom projects identical to older
+    // builds while still tracking any explicit non-Custom mode change.
+    if (u.mode != UnitMode::Custom) appendString(data, unitModeKey(u.mode));
     appendString(data, model.scripting.initialized ? "1" : "0");
 
     char hashText[40];
