@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Recoil Model Editor
+GenericName=3D Model Editor
+GenericName[ru]=Редактор 3D-моделей
+Comment=Create, edit and export S3O models and Lua packages for Recoil Engine (Spring RTS)
+Comment[ru]=Создание, редактирование и экспорт моделей S3O и Lua-пакетов для Recoil Engine (Spring RTS)
+Exec=recoil-model-editor
+Icon=recoil-model-editor
+Terminal=false
+Categories=Graphics;3DGraphics;Development;
+StartupNotify=true
+StartupWMClass=recoil-model-editor

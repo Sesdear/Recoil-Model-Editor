@@ -1,0 +1,84 @@
+# Normalize line endings for text files on commit.
+* text=auto
+
+# Keep vendored upstream headers verbatim (including trailing whitespace).
+third_party/stb/** -whitespace
+
+# ---------------------------------------------------------------------------
+# Source and build files
+# ---------------------------------------------------------------------------
+*.c              text
+*.cc             text
+*.cpp            text
+*.cxx            text
+*.h              text
+*.hh             text
+*.hpp            text
+*.hxx            text
+*.inl            text
+*.cmake          text
+CMakeLists.txt   text
+*.sh             text eol=lf
+*.bash           text eol=lf
+*.ps1            text eol=lf
+*.lua            text
+*.glsl           text
+*.vert           text
+*.frag           text
+*.geom           text
+
+# ---------------------------------------------------------------------------
+# Documentation and data formats
+# ---------------------------------------------------------------------------
+*.md             text
+*.yml            text
+*.yaml           text
+*.json           text
+
+# Wavefront OBJ/MTL are plain text model formats.
+# NOTE: *.obj is deliberately treated as text; it is not an MSVC object file
+# in this repository.
+*.obj            text
+*.mtl            text
+
+# ---------------------------------------------------------------------------
+# Markup and metadata
+# ---------------------------------------------------------------------------
+*.xml            text
+*.svg            text
+*.qrc            text
+*.desktop        text
+
+# ---------------------------------------------------------------------------
+# Binary assets and archives
+# STL may be ASCII or binary; treat it as opaque data so no EOL rewriting
+# can corrupt either variant.
+# ---------------------------------------------------------------------------
+*.png            binary
+*.jpg            binary
+*.jpeg           binary
+*.ico            binary
+*.tga            binary
+*.dds            binary
+*.s3o            binary
+*.fbx            binary
+*.stl            binary
+*.zip            binary
+*.tar            binary
+*.gz             binary
+*.tgz            binary
+*.bz2            binary
+*.xz             binary
+*.7z             binary
+
+# ---------------------------------------------------------------------------
+# Executables and compiled objects
+# ---------------------------------------------------------------------------
+*.exe            binary
+*.dll            binary
+*.so             binary
+*.so.*           binary
+*.dylib          binary
+*.a              binary
+*.lib            binary
+*.o              binary

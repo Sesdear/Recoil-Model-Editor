@@ -1,0 +1,102 @@
+# ---------------------------------------------------------------------------
+# Build trees (CMake / Ninja / IDE generators)
+# ---------------------------------------------------------------------------
+/build/
+/build-*/
+/cmake-build-*/
+/out/
+/dist/
+CMakeFiles/
+CMakeCache.txt
+CMakeUserPresets.json
+cmake_install.cmake
+CTestTestfile.cmake
+Testing/
+build.ninja
+.ninja_deps
+.ninja_log
+compile_commands.json
+
+# ---------------------------------------------------------------------------
+# Qt generated sources
+# ---------------------------------------------------------------------------
+*_autogen/
+moc_*.cpp
+moc_*.h
+qrc_*.cpp
+ui_*.h
+*.moc
+.qmake.stash
+
+# ---------------------------------------------------------------------------
+# Compiled artifacts
+# NOTE: *.obj is intentionally NOT ignored: Wavefront OBJ is a text 3D model
+# format used by this project. MSVC object files are covered by build dirs.
+# ---------------------------------------------------------------------------
+*.o
+*.a
+*.so
+*.so.*
+*.dll
+*.dylib
+*.lib
+*.pdb
+*.ilk
+*.exp
+
+# ---------------------------------------------------------------------------
+# Executables produced by CMake targets
+# ---------------------------------------------------------------------------
+recoil-model-editor
+rmodel
+rme_tests
+rme_renderer_tests
+rme_gui_tests
+*.exe
+
+# ---------------------------------------------------------------------------
+# Coverage / profiling / crash dumps
+# ---------------------------------------------------------------------------
+*.gcda
+*.gcno
+*.gcov
+*.prof*
+perf.data*
+/core
+core.[0-9]*
+*.dmp
+
+# ---------------------------------------------------------------------------
+# Qt Creator / IDE / local tooling
+# ---------------------------------------------------------------------------
+*.user
+CMakeLists.txt.user*
+.idea/
+.vscode/
+.cache/
+.clangd/
+__pycache__/
+.DS_Store
+Thumbs.db
+
+# ---------------------------------------------------------------------------
+# Local environment files (never commit secrets)
+.env
+.env.*
+!.env.example
+
+# Local AI assistant configuration (not part of the project)
+# AGENTS.md is intentionally NOT ignored: it can document project conventions.
+# ---------------------------------------------------------------------------
+/.opencode/
+/.codex/
+/.claude/
+/opencode.json
+
+# ---------------------------------------------------------------------------
+# Misc temporary files
+# ---------------------------------------------------------------------------
+*.swp
+*~
+*.tmp
+*.log

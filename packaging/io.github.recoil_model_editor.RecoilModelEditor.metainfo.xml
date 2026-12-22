@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.recoil_model_editor.RecoilModelEditor</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>LicenseRef-proprietary</project_license>
+  <name>Recoil Model Editor</name>
+  <summary>3D model editor and S3O/Lua package exporter for Recoil Engine</summary>
+  <summary xml:lang="ru">3D-редактор моделей и экспортёр S3O/Lua-пакетов для Recoil Engine</summary>
+  <description>
+    <p>
+      Recoil Model Editor is a cross-platform desktop application for creating, editing,
+      converting and preparing 3D models for Recoil Engine (Spring RTS), independent of Blender.
+    </p>
+    <p>
+      It imports OBJ+MTL, FBX, STL, S3O, glTF/GLB and DAE models, provides an OpenGL viewport with
+      hierarchy and transform editing, pivots, collision and selection volumes, texture and atlas
+      tools, keyframe animations, optimization and LOD copy generation, and exports S3O models,
+      full Recoil packages (S3O, textures, UnitDef and Lua unit script) and .rmodel projects with
+      embedded textures.
+    </p>
+    <p>
+      The command-line tool rmodel provides convert, package, info, validate, optimize and batch
+      commands on top of the same editing core.
+    </p>
+    <ul>
+      <li>S3O import and export with Recoil-compatible piece hierarchy and triangulation</li>
+      <li>Lua UnitDef, collision/selection fragment and unit script generation</li>
+      <li>Piece hierarchy, transforms, pivots, mirroring, markers and locking</li>
+      <li>Collision, selection and per-piece collision volume editing with automatic fitting</li>
+      <li>Texture channels, previews, resizing and texture atlas builder</li>
+      <li>Animation timeline, keyframes, templates and preview</li>
+      <li>Undo/redo, autosave and crash recovery, recent projects</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">recoil-model-editor.desktop</launchable>
+  <provides>
+    <binary>recoil-model-editor</binary>
+  </provides>
+  <developer id="io.github.recoil_model_editor">
+    <name>Recoil Model Editor Project</name>
+  </developer>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.0" date="2026-12-18">
+      <description>
+        <p>Initial release.</p>
+      </description>
+    </release>
+  </releases>
+</component>

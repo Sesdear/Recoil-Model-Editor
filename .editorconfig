@@ -1,0 +1,24 @@
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+
+# C/C++, CMake, shell and Lua use 4 spaces in this repository.
+[*.{c,cc,cpp,cxx,h,hh,hpp,hxx,inl,cmake,lua,sh,bash}]
+indent_size = 4
+
+[CMakeLists.txt]
+indent_size = 4
+
+# YAML/JSON conventionally use 2 spaces.
+[*.{yml,yaml,json}]
+indent_size = 2
+
+# Markdown: trailing double spaces are meaningful hard line breaks.
+[*.md]
+trim_trailing_whitespace = false

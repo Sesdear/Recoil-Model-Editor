@@ -1,0 +1,30 @@
+<!DOCTYPE RCC>
+<RCC version="1.0">
+    <qresource prefix="/">
+        <file>icons/app.png</file>
+        <file>icons/new.png</file>
+        <file>icons/open.png</file>
+        <file>icons/save.png</file>
+        <file>icons/import.png</file>
+        <file>icons/export_s3o.png</file>
+        <file>icons/export_package.png</file>
+        <file>icons/undo.png</file>
+        <file>icons/redo.png</file>
+        <file>icons/gizmo_select.png</file>
+        <file>icons/gizmo_select_on.png</file>
+        <file>icons/gizmo_move.png</file>
+        <file>icons/gizmo_move_on.png</file>
+        <file>icons/gizmo_rotate.png</file>
+        <file>icons/gizmo_rotate_on.png</file>
+        <file>icons/gizmo_scale.png</file>
+        <file>icons/gizmo_scale_on.png</file>
+        <file>icons/gizmo_pivot.png</file>
+        <file>icons/gizmo_pivot_on.png</file>
+        <file>icons/check.png</file>
+        <file>icons/radio_dot.png</file>
+        <file>icons/chevron_down_light.png</file>
+        <file>icons/chevron_up_light.png</file>
+        <file>icons/chevron_down_dark.png</file>
+        <file>icons/chevron_up_dark.png</file>
+    </qresource>
+</RCC>

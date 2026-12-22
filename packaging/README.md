@@ -1,0 +1,181 @@
+# Упаковка и интеграция в рабочий стол
+
+Каталог содержит файлы интеграции для Linux-дистрибутивов и исходники для сборки портативного
+Windows-пакета. Скрипты используют штатные цели CMake (`cmake --install --prefix`) и **не**
+изменяют `CMakeLists.txt`; CPack в проекте не подключён.
+
+## Содержимое каталога
+
+| Файл | Назначение |
+| --- | --- |
+| `recoil-model-editor.desktop` | Desktop Entry (`Exec=recoil-model-editor`, `Icon=recoil-model-editor`, `Categories=Graphics;3DGraphics;Development;`) |
+| `icons/recoil-model-editor.svg` | Scalable-иконка приложения (изометрический куб с осями), устанавливается в `hicolor/scalable/apps` |
+| `io.github.recoil_model_editor.RecoilModelEditor.metainfo.xml` | AppStream-метаданные (`component type="desktop-application"`, `launchable` = desktop-id, `<binary>recoil-model-editor</binary>`) |
+| `windows/README.md` | Сборка и развёртывание в Windows (MSYS2 + `windeployqt`) |
+
+Скрипты упаковки находятся в `scripts/`:
+
+- `scripts/package-linux.sh` — сборка Release, тесты (опционально), staging в `dist/` и `tar.gz`;
+- `scripts/package-windows.ps1` — best-effort сборка и портативный ZIP для Windows (в этом
+  Linux-окружении не запускался, см. `windows/README.md`).
+
+## Linux
+
+### Требования
+
+- CMake ≥ 3.24, Ninja (желательно), компилятор C++20 (GCC или Clang);
+- Qt 6 ≥ 6.5 (`Widgets`, `OpenGL`, `OpenGLWidgets`, `Concurrent`, `Qt6::OpenGL`), OpenGL;
+- Assimp, GLM, nlohmann-json, zlib, GoogleTest (для тестов).
+
+Пример установки в Fedora:
+
+```bash
+sudo dnf install gcc-c++ cmake ninja-build qt6-qtbase-devel assimp-devel glm-devel \
+    gtest-devel json-devel zlib-devel mesa-libGL-devel
+```
+
+Имена пакетов в других дистрибутивах могут отличаться. Если зависимости лежат в нестандартном
+префиксе, передайте CMake-аргументы после `--` (см. ниже) или через переменную `CMAKE_ARGS`.
+
+### `scripts/package-linux.sh`
+
+```bash
+scripts/package-linux.sh [options] [-- <extra cmake configure args>]
+```
+
+Шаги скрипта:
+
+1. Разбор версии из `project(... VERSION ...)` в `CMakeLists.txt` (или `--version`).
+2. Конфигурация Release с `-DRME_BUILD_GUI=ON -DRME_BUILD_CLI=ON -DRME_BUILD_TESTS=ON`
+   (генератор `Ninja`, если `ninja` доступен в `PATH`).
+3. Сборка `cmake --build <build-dir> --parallel <jobs>`.
+4. `ctest --test-dir <build-dir> --output-on-failure`, если не указан `--skip-tests`.
+5. Очистка/создание каталога `dist/recoil-model-editor-<version>-linux-<arch>/` и установка:
+   `cmake --install <build-dir> --prefix <stage>/usr`.
+6. Копирование desktop-файла, иконки, metainfo и документации в `usr/share/...`.
+7. Создание архива `dist/recoil-model-editor-<version>-linux-<arch>.tar.gz`.
+
+Опции: `--build-dir DIR` (по умолчанию `build-release`), `--dist-dir DIR` (по умолчанию `dist`),
+`--version VER`, `--build-type TYPE` (по умолчанию `Release`), `--jobs N`, `--skip-tests`,
+`--keep-stage` (не пересоздавать существующий staging-каталог), `-h`/`--help`.
+Переменные окружения: `CMAKE_ARGS` (доп. аргументы configure, разделяются пробелами), `CTEST_ARGS`,
+`CC`/`CXX`.
+
+Пример с зависимостями в отдельном префиксе:
+
+```bash
+scripts/package-linux.sh --skip-tests -- \
+    -DCMAKE_PREFIX_PATH=/opt/rme-deps/usr
+```
+
+Пример с зависимостями в отдельном префиксе/sysroot:
+
+```bash
+scripts/package-linux.sh --build-dir build-pkg --skip-tests -- \
+    -DCMAKE_PREFIX_PATH=/opt/rme-sysroot/usr \
+    -DCMAKE_BUILD_RPATH=/opt/rme-sysroot/usr/lib64 \
+    -DCMAKE_INSTALL_RPATH=/opt/rme-sysroot/usr/lib64 \
+    -DCMAKE_EXE_LINKER_FLAGS=-L/opt/rme-sysroot/usr/lib64
+```
+
+Замените `/opt/rme-sysroot` на фактический префикс вашего sysroot.
+
+### Состав staging-дерева
+
+```
+recoil-model-editor-<version>-linux-<arch>/
+└── usr/
+    ├── bin/
+    │   ├── recoil-model-editor        # GUI (OpenGL 3.3 Core, Qt 6)
+    │   └── rmodel                     # CLI (без Qt)
+    └── share/
+        ├── applications/recoil-model-editor.desktop
+        ├── icons/hicolor/scalable/apps/recoil-model-editor.svg
+        ├── metainfo/io.github.recoil_model_editor.RecoilModelEditor.metainfo.xml
+        └── doc/RecoilModelEditor/
+            ├── README.md              # устанавливается CMake (CMAKE_INSTALL_DOCDIR)
+            ├── README.ru.md           # если присутствует в репозитории
+            ├── THIRD_PARTY_NOTICES.md  # если присутствует в репозитории
+            ├── PACKAGING.md
+            ├── BUILD_INFO.txt
+            └── docs/*.md
+```
+
+Распаковка и запуск без установки:
+
+```bash
+tar -xzf dist/recoil-model-editor-0.1.0-linux-x86_64.tar.gz
+./recoil-model-editor-0.1.0-linux-x86_64/usr/bin/recoil-model-editor
+./recoil-model-editor-0.1.0-linux-x86_64/usr/bin/rmodel --help
+```
+
+Для интеграции в систему staging-дерево устанавливается в корень `/` (или упаковывается в
+дистрибутивный пакет): `sudo cp -a usr/. /usr/` либо `tar -C / -xzf ...`. Значок и desktop-файл
+подхватываются после `gtk-update-icon-cache`/`update-desktop-database` (если эти утилиты
+установлены).
+
+### Важные ограничения
+
+- **Qt 6, Assimp и другие разделяемые библиотеки не встраиваются в архив.** На целевой системе
+  должны быть установлены совместимые runtime-пакеты Qt 6 (`qt6-qtbase`, `qt6-qtbase-gui` и т. п.) и
+  Assimp. Это переносимая установка в `usr/`-дерево, а не самодостаточный AppImage.
+- **AppImage, Flatpak, Snap, deb/rpm и код-подпись не реализованы.** Скрипт создаёт только
+  staging-каталог и `tar.gz`.
+- **MIME-тип `application/x-rmodel` не регистрируется** (в проекте нет `.rmodel`-ассоциации
+  shared-mime-info), поэтому `MimeType=` в desktop-файле намеренно отсутствует.
+- **Лицензия:** в репозитории нет файла `LICENSE`, основная лицензия проекта ещё не выбрана; в
+  metainfo указан placeholder `LicenseRef-proprietary`. Сторонние компоненты и их лицензии
+  перечислены в `THIRD_PARTY_NOTICES.md` (он также копируется в пакет, если присутствует). При
+  выборе лицензии проекта замените `project_license` в metainfo на корректный SPDX-идентификатор.
+- **Скриншоты и URL:** в metainfo нет `<screenshots>` и `<url type="homepage">`, так как реальные
+  скриншоты и публичный URL проекта пока не добавлены (см. `docs/screenshots/README.md`).
+  `appstreamcli validate --no-net` завершается с ненулевым кодом (3) из-за единственного
+  предупреждения `url-homepage-missing` (структурных ошибок нет); `desktop-file-validate
+  packaging/recoil-model-editor.desktop` завершается успешно (hint о двух основных категориях
+  `Graphics`/`Development`, допустимо для приложений, размещаемых в нескольких разделах меню).
+
+## Windows
+
+Кратко: сборка в MSYS2 MINGW64/UCRT64, развёртывание Qt DLL через `windeployqt` и упаковка
+портативного ZIP. Подробности, список пакетов и команды — в [windows/README.md](windows/README.md).
+
+Скрипт `scripts/package-windows.ps1`:
+
+- запускается из окружения MSYS2, где доступны `cmake`, `ninja`, `windeployqt`;
+- конфигурирует `Release` с GUI и CLI (без тестов: тестовая обвязка пока требует POSIX),
+  собирает, устанавливает в staging через `cmake --install --prefix`, разворачивает Qt рядом с
+  `recoil-model-editor.exe` через `windeployqt`, копирует `rmodel.exe`, `README.md`,
+  `README.ru.md` и `THIRD_PARTY_NOTICES.md` (если присутствуют), `docs/*.md`, заметки по упаковке
+  для Windows и при возможности runtime DLL MinGW/Assimp;
+- создаёт `dist/recoil-model-editor-<version>-windows-<arch>.zip`.
+
+Он **не проверялся** в текущей Linux-среде; MSI/NSIS-инсталлятор и подпись кода не
+предусмотрены. При первом запуске на Windows проверьте наличие DLL (запустите `rmodel.exe --help`
+и GUI) и при необходимости скопируйте недостающие DLL из `/mingw64/bin` вручную.
+
+## CI и релизы
+
+Файл `.github/workflows/release.yml` описывает релизный workflow GitHub Actions:
+
+- запускается только по тегу вида `vX.Y.Z` (`v*` в триггере), тег дополнительно проверяется на
+  соответствие `^v[0-9]+\.[0-9]+\.[0-9]+$` и версии `project(... VERSION ...)` из `CMakeLists.txt`;
+- в контейнере `fedora:44` (Qt ≥ 6.5) собирает и упаковывает Linux `tar.gz` (`scripts/package-linux.sh` с тестами);
+- на Windows (MSYS2 MINGW64) собирает портативный `zip` (`scripts/package-windows.ps1`); тесты в
+  этом задании не запускаются, они выполняются в Linux-задании;
+- вычисляет `SHA256SUMS` для обоих архивов и публикует GitHub Release через `gh release create`.
+
+Workflow не выполнялся в этой среде разработки: конфигурация CI и реальные сборки на
+GitHub-hosted runners (особенно Windows) требуют проверки после первого запуска. Локально можно
+выполнить Linux-часть: `scripts/package-linux.sh --build-dir build-pkg --dist-dir dist`.
+
+## Проверка метаданных (Linux)
+
+```bash
+desktop-file-validate packaging/recoil-model-editor.desktop
+appstreamcli validate --no-net packaging/io.github.recoil_model_editor.RecoilModelEditor.metainfo.xml
+xmllint --noout packaging/io.github.recoil_model_editor.RecoilModelEditor.metainfo.xml
+```
+
+`desktop-file-validate` и `xmllint` в среде разработки завершаются с кодом `0` (с hint о
+категориях). `appstreamcli` сообщает только предупреждение `url-homepage-missing` из-за
+отсутствующего реального URL проекта.

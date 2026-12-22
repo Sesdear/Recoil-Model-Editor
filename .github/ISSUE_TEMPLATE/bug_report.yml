@@ -1,0 +1,91 @@
+name: Bug report
+description: Report a crash, rendering problem, incorrect export or other defect.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. Please fill in as much detail as you can.
+        Before posting, remove secrets, tokens and private paths from logs and screenshots.
+  - type: input
+    id: app-version
+    attributes:
+      label: Application version
+      description: From CMakeLists.txt, `rmodel --version`, or Help/About in the GUI.
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system and distribution
+      description: Name, version and architecture.
+      placeholder: "Fedora 44 x86_64, Ubuntu 24.04, Windows 11 MSYS2..."
+    validations:
+      required: true
+  - type: input
+    id: gpu
+    attributes:
+      label: GPU
+      placeholder: "NVIDIA RTX 3060, AMD Radeon 780M, Intel Iris Xe..."
+  - type: input
+    id: gpu-driver
+    attributes:
+      label: Graphics driver version
+      placeholder: "NVIDIA 555.42, Mesa 24.1..."
+  - type: input
+    id: opengl-version
+    attributes:
+      label: OpenGL version
+      description: Shown by the driver or the application's log, if available.
+      placeholder: "4.6 (Core Profile)"
+  - type: dropdown
+    id: session-type
+    attributes:
+      label: Session type (Linux)
+      description: Wayland or X11, if running on Linux.
+      options:
+        - Not applicable
+        - Wayland
+        - X11
+      default: 0
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Exact actions, menus, files and settings needed to trigger the problem.
+      placeholder: |
+        1. Open the application
+        2. Import ...
+        3. Click ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: false
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: What happened instead. Include any error message.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Console output, the application log, or a stack trace. Remove secrets and private information before posting.
+      render: text
+    validations:
+      required: false
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots
+      description: Optional. Drag and drop images here, and check them for private information first.
+    validations:
+      required: false

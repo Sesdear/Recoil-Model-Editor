@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#3B82F6"/>
+      <stop offset="1" stop-color="#1E3A8A"/>
+    </linearGradient>
+    <linearGradient id="cubeTop" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#E0ECFF"/>
+    </linearGradient>
+    <linearGradient id="cubeRight" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#93C5FD"/>
+      <stop offset="1" stop-color="#60A5FA"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="4" y="4" width="120" height="120" rx="26" fill="url(#bg)"/>
+
+  <!-- Isometric cube -->
+  <g stroke="#1E3A8A" stroke-width="2" stroke-linejoin="round">
+    <polygon points="54,18 82,34 54,50 26,34" fill="url(#cubeTop)"/>
+    <polygon points="26,34 54,50 54,84 26,68" fill="#DBEAFE"/>
+    <polygon points="82,34 54,50 54,84 82,68" fill="url(#cubeRight)"/>
+  </g>
+
+  <!-- Axis triad badge (X right, Y up, Z depth) -->
+  <g>
+    <circle cx="99" cy="99" r="19" fill="#0F172A" fill-opacity="0.88" stroke="#DBEAFE" stroke-width="2"/>
+    <g stroke-width="3" stroke-linecap="round" fill="none">
+      <path d="M99 99 L113 103" stroke="#F87171"/>
+      <path d="M99 99 L99 85" stroke="#4ADE80"/>
+      <path d="M99 99 L86 105" stroke="#60A5FA"/>
+    </g>
+    <circle cx="99" cy="99" r="2.6" fill="#FFFFFF"/>
+  </g>
+</svg>

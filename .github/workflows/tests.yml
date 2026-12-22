@@ -1,0 +1,55 @@
+name: Tests
+
+# Headless core/CLI test configuration: no Qt, no OpenGL, no display.
+#
+# This is intentionally different from the full GUI build in build.yml
+# (which already runs CTest for Release and Debug), so the same build is not
+# duplicated across workflows. Ubuntu 24.04 is sufficient here because
+# RME_BUILD_GUI=OFF does not require Qt at all.
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: "tests-${{ github.workflow }}-${{ github.ref }}"
+  cancel-in-progress: true
+
+jobs:
+  linux-headless:
+    name: "Linux headless core and CLI tests (Release)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            g++ cmake ninja-build \
+            libassimp-dev libglm-dev libgtest-dev nlohmann-json3-dev zlib1g-dev
+
+      - name: Configure
+        run: >
+          cmake -S . -B build -G Ninja
+          -DCMAKE_BUILD_TYPE=Release
+          -DRME_BUILD_GUI=OFF
+          -DRME_BUILD_CLI=ON
+          -DRME_BUILD_TESTS=ON
+
+      - name: Build
+        run: cmake --build build --parallel
+
+      - name: Run tests
+        env:
+          RME_CLI_BIN: "${{ github.workspace }}/build/rmodel"
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Verify CLI executable
+        run: test -x build/rmodel
