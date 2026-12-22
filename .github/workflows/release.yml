@@ -1,12 +1,17 @@
 name: Release
 
-# Builds Linux/Windows archives and publishes a GitHub Release when a version
-# tag matching vMAJOR.MINOR.PATCH is pushed. Branch pushes and pull requests
-# do not trigger this workflow, so they cannot publish a release.
+# Package validation is safe on PRs and manual runs. Only a pushed version tag
+# can reach the publish job; no release is created on a normal branch push.
 on:
   push:
-    tags:
-      - 'v*.*.*'
+    tags: ['v*.*.*']
+  pull_request:
+    paths:
+      - '.github/workflows/release.yml'
+      - 'CMakeLists.txt'
+      - 'packaging/**'
+      - 'scripts/package-*'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -17,101 +22,234 @@ concurrency:
 
 jobs:
   validate:
-    name: Validate release tag
+    name: Validate package version
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
     steps:
-      - name: Validate tag format
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Validate version
+        id: version
         shell: bash
         run: |
           set -euo pipefail
-          tag="${GITHUB_REF_NAME}"
-          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::Tag '$tag' must match vMAJOR.MINOR.PATCH (for example v1.0.0)."
+          version="$(sed -nE 's/^project\([^)]*VERSION[[:space:]]+([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' CMakeLists.txt)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          tag="v$version"
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "$tag" ]]; then
+            echo "::error::Release tag must match the CMake project version ($tag)."
             exit 1
           fi
-          echo "Release tag: ${tag}"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
-  linux:
-    name: Linux x86_64 build, test and package
+  linux-native:
+    name: Linux ${{ matrix.distro }} ${{ matrix.format }} (x86_64)
     needs: validate
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - distro: fedora44
+            image: fedora:44
+            format: RPM
+            extension: rpm
+          - distro: debian13
+            image: debian:13
+            format: DEB
+            extension: deb
+          - distro: ubuntu26.04
+            image: ubuntu:26.04
+            format: DEB
+            extension: deb
     container:
-      image: fedora:44
+      image: ${{ matrix.image }}
     env:
+      PACKAGE_TAG: ${{ needs.validate.outputs.tag }}
+      LIBGL_ALWAYS_SOFTWARE: '1'
       QT_QPA_PLATFORM: xcb
-      LIBGL_ALWAYS_SOFTWARE: "1"
+      DEBIAN_FRONTEND: noninteractive
     steps:
-      # The container image does not ship git (needed by checkout) or the
-      # toolchain; Ubuntu 24.04 would only provide Qt 6.4.2, below the >= 6.5
-      # required by CMakeLists.txt, hence the Fedora container.
-      - name: Install build dependencies
+      - name: Install Fedora dependencies
+        if: matrix.format == 'RPM'
         run: |
-          dnf install -y \
-            git gcc-c++ cmake ninja-build \
+          dnf install -y git gcc-c++ cmake ninja-build rpm-build file \
             qt6-qtbase-devel assimp-devel glm-devel gtest-devel json-devel \
             zlib-devel mesa-libGL-devel mesa-dri-drivers tar gzip \
             xorg-x11-server-Xvfb xorg-x11-xauth xcb-util-cursor
-
+      - name: Install Debian/Ubuntu dependencies
+        if: matrix.format == 'DEB'
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends git ca-certificates g++ cmake ninja-build dpkg-dev file \
+            qt6-base-dev libqt6opengl6-dev qt6-qpa-plugins libgl-dev libegl-dev libgl1-mesa-dri \
+            libassimp-dev libglm-dev libgtest-dev nlohmann-json3-dev zlib1g-dev \
+            xvfb xauth libxcb-cursor0
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Configure (Release, GUI + CLI + tests)
+      - name: Configure
         run: >
           cmake -S . -B build-pkg -G Ninja
-          -DCMAKE_BUILD_TYPE=Release
-          -DRME_BUILD_GUI=ON
-          -DRME_BUILD_CLI=ON
-          -DRME_BUILD_TESTS=ON
+          -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+          -DRME_BUILD_GUI=ON -DRME_BUILD_CLI=ON -DRME_BUILD_TESTS=ON
           -DRME_TEST_QPA_PLATFORM=xcb
-
       - name: Build
         run: cmake --build build-pkg --parallel
-
       - name: Run mandatory tests
         env:
-          RME_CLI_BIN: "${{ github.workspace }}/build-pkg/rmodel"
+          RME_CLI_BIN: ${{ github.workspace }}/build-pkg/rmodel
         run: xvfb-run -a -s '-screen 0 1920x1080x24' ctest --test-dir build-pkg --output-on-failure
-
-      - name: Package Linux x86_64
-        run: >
-          scripts/package-linux.sh
-          --build-dir build-pkg
-          --dist-dir dist
-          --version "${GITHUB_REF_NAME}"
-          --skip-tests
-
-      - name: Verify Linux archive contents
+      - name: Build native package
+        shell: bash
+        env:
+          FORMAT: ${{ matrix.format }}
+          DISTRO: ${{ matrix.distro }}
+          EXT: ${{ matrix.extension }}
+        run: |
+          set -euo pipefail
+          base="RecoilModelEditor-${PACKAGE_TAG}-${DISTRO}-x86_64"
+          mkdir -p dist
+          cpack --config build-pkg/CPackConfig.cmake -G "$FORMAT" -B dist -D "CPACK_PACKAGE_FILE_NAME=$base"
+          test -s "dist/$base.$EXT"
+      - name: Install and verify RPM
+        if: matrix.format == 'RPM'
         shell: bash
         run: |
           set -euo pipefail
-          tag="${GITHUB_REF_NAME}"
-          archive="dist/RecoilModelEditor-${tag}-linux-x86_64.tar.gz"
-          test -f "$archive"
-          root="RecoilModelEditor-${tag}-linux-x86_64"
-          listing="$(tar -tzf "$archive")"
-          for required in \
-              "${root}/QUICKSTART.md" \
-              "${root}/THIRD_PARTY_NOTICES.md" \
-              "${root}/usr/bin/recoil-model-editor" \
-              "${root}/usr/bin/rmodel" \
-              "${root}/usr/share/doc/RecoilModelEditor/THIRD_PARTY_NOTICES.md"; do
-            grep -Fxq "$required" <<<"$listing"
-          done
-          if grep -Eq '(^|/)(CMakeCache\.txt|CMakeFiles/|\.git/)|\.(log|tmp|dmp|bak)$' <<<"$listing"; then
-            echo "::error::Archive contains build or local files."
-            exit 1
-          fi
-          extract_dir="$(mktemp -d)"
-          tar -xzf "$archive" -C "$extract_dir"
-          "$extract_dir/${root}/usr/bin/rmodel" --version
-
-      - name: Upload Linux archive
+          package="dist/RecoilModelEditor-${PACKAGE_TAG}-fedora44-x86_64.rpm"
+          rpm -qpl "$package"
+          rpm -qp --requires "$package"
+          dnf install -y "./$package"
+          rmodel --version
+          test -x /usr/bin/recoil-model-editor
+          test -f /usr/share/applications/recoil-model-editor.desktop
+          if ldd /usr/bin/recoil-model-editor | grep -q 'not found'; then exit 1; fi
+      - name: Install and verify DEB
+        if: matrix.format == 'DEB'
+        shell: bash
+        env:
+          DISTRO: ${{ matrix.distro }}
+        run: |
+          set -euo pipefail
+          package="dist/RecoilModelEditor-${PACKAGE_TAG}-${DISTRO}-x86_64.deb"
+          dpkg-deb --info "$package"
+          dpkg-deb --contents "$package"
+          apt-get install -y "./$package"
+          rmodel --version
+          test -x /usr/bin/recoil-model-editor
+          test -f /usr/share/applications/recoil-model-editor.desktop
+          if ldd /usr/bin/recoil-model-editor | grep -q 'not found'; then exit 1; fi
+      - name: Preserve existing Linux tar.gz
+        if: matrix.format == 'RPM'
+        run: >
+          scripts/package-linux.sh --build-dir build-pkg --dist-dir dist
+          --version "$PACKAGE_TAG" --skip-tests
+      - name: Upload native package
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: linux-x86_64
-          path: dist/*.tar.gz
+          name: linux-${{ matrix.distro }}-x86_64
+          path: dist/RecoilModelEditor-${{ env.PACKAGE_TAG }}-${{ matrix.distro }}-x86_64.${{ matrix.extension }}
+          if-no-files-found: error
+          retention-days: 7
+      - name: Upload Linux tar archive
+        if: matrix.format == 'RPM'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-tar-x86_64
+          path: dist/RecoilModelEditor-${{ env.PACKAGE_TAG }}-linux-x86_64.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  appimage:
+    name: Linux AppImage (Ubuntu 24.04 baseline, x86_64)
+    needs: validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    env:
+      PACKAGE_TAG: ${{ needs.validate.outputs.tag }}
+      LIBGL_ALWAYS_SOFTWARE: '1'
+      APPIMAGE_EXTRACT_AND_RUN: '1'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends g++ cmake ninja-build \
+            libassimp-dev libglm-dev libgtest-dev nlohmann-json3-dev zlib1g-dev \
+            libgl-dev libegl-dev libgl1-mesa-dri libxcb-cursor0 libxkbcommon-x11-0 \
+            xvfb xauth desktop-file-utils patchelf curl
+      # Ubuntu 24.04 Qt 6.4 is too old for the editor. Use Qt 6.8 from the
+      # official Qt archives but build everything else on Ubuntu 24.04.
+      - name: Install Qt 6.8.3
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+        with:
+          version: '6.8.3'
+          cache: false
+      - name: Configure
+        run: >
+          cmake -S . -B build-pkg -G Ninja
+          -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+          -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR"
+          -DRME_BUILD_GUI=ON -DRME_BUILD_CLI=ON -DRME_BUILD_TESTS=ON
+          -DRME_TEST_QPA_PLATFORM=xcb
+      - name: Build
+        run: cmake --build build-pkg --parallel
+      - name: Run mandatory tests
+        env:
+          RME_CLI_BIN: ${{ github.workspace }}/build-pkg/rmodel
+        run: xvfb-run -a -s '-screen 0 1920x1080x24' ctest --test-dir build-pkg --output-on-failure
+      - name: Download pinned AppImage tools
+        run: |
+          set -euo pipefail
+          mkdir -p tools-appimage
+          cd tools-appimage
+          curl --fail --location --retry 3 -o linuxdeploy-x86_64.AppImage \
+            https://github.com/linuxdeploy/linuxdeploy/releases/download/1-alpha-20251107-1/linuxdeploy-x86_64.AppImage
+          curl --fail --location --retry 3 -o linuxdeploy-plugin-qt-x86_64.AppImage \
+            https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/1-alpha-20250213-1/linuxdeploy-plugin-qt-x86_64.AppImage
+          sha256sum -c <<'HASHES'
+          c20cd71e3a4e3b80c3483cef793cda3f4e990aca14014d23c544ca3ce1270b4d  linuxdeploy-x86_64.AppImage
+          15106be885c1c48a021198e7e1e9a48ce9d02a86dd0a1848f00bdbf3c1c92724  linuxdeploy-plugin-qt-x86_64.AppImage
+          HASHES
+          chmod +x ./*.AppImage
+      - name: Package AppImage
+        run: |
+          set -euo pipefail
+          DESTDIR="$PWD/AppDir" cmake --install build-pkg --prefix /usr
+          mkdir -p dist
+          export QMAKE="$QT_ROOT_DIR/bin/qmake"
+          export PATH="$PWD/tools-appimage:$PATH"
+          export LDAI_OUTPUT="$PWD/dist/RecoilModelEditor-${PACKAGE_TAG}-linux-x86_64.AppImage"
+          export LDAI_VERSION="${PACKAGE_TAG#v}"
+          linuxdeploy-x86_64.AppImage --appdir AppDir \
+            --executable build-pkg/recoil-model-editor --executable build-pkg/rmodel \
+            --desktop-file packaging/recoil-model-editor.desktop \
+            --icon-file packaging/icons/recoil-model-editor.svg --plugin qt --output appimage
+          test -s "$LDAI_OUTPUT"
+          chmod +x "$LDAI_OUTPUT"
+      - name: Verify AppImage without FUSE
+        run: |
+          set -euo pipefail
+          image="$PWD/dist/RecoilModelEditor-${PACKAGE_TAG}-linux-x86_64.AppImage"
+          # Extract and use only packaged Qt/runtime libraries for the smoke test.
+          "$image" --appimage-extract >/dev/null
+          test -x squashfs-root/usr/bin/recoil-model-editor
+          test -x squashfs-root/usr/bin/rmodel
+          env -u QT_PLUGIN_PATH -u QML2_IMPORT_PATH \
+            LD_LIBRARY_PATH="$PWD/squashfs-root/usr/lib" squashfs-root/usr/bin/rmodel --version
+          status=0
+          env -u QT_PLUGIN_PATH -u QML2_IMPORT_PATH -u LD_LIBRARY_PATH \
+            QT_QPA_PLATFORM=xcb xvfb-run -a -s '-screen 0 1920x1080x24' timeout 15s "$image" || status=$?
+          # A running GUI is intentionally stopped by timeout (124).
+          test "$status" -eq 124
+      - name: Upload AppImage
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-appimage-x86_64
+          path: dist/*.AppImage
           if-no-files-found: error
           retention-days: 7
 
@@ -119,7 +257,9 @@ jobs:
     name: Windows x86_64 build and package (MSYS2)
     needs: validate
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
+    env:
+      PACKAGE_TAG: ${{ needs.validate.outputs.tag }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -151,13 +291,13 @@ jobs:
             -File "$script_path" \
             -BuildDir build-pkg \
             -DistDir dist \
-            -Version "${GITHUB_REF_NAME}"
+            -Version "${PACKAGE_TAG}"
 
       - name: Verify Windows archive contents
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $tag = $env:GITHUB_REF_NAME
+          $tag = $env:PACKAGE_TAG
           $archive = "dist/RecoilModelEditor-$tag-windows-x86_64.zip"
           if (-not (Test-Path -LiteralPath $archive -PathType Leaf)) {
             throw "Missing Windows archive: $archive"
@@ -188,6 +328,7 @@ jobs:
             throw "Windows archive contains build/local files: $($forbidden.FullName -join ', ')"
           }
           & (Join-Path $root "bin/rmodel.exe") --version
+          if ($LASTEXITCODE -ne 0) { throw "Packaged rmodel failed: $LASTEXITCODE" }
 
       - name: Upload Windows archive
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -199,30 +340,34 @@ jobs:
 
   checksums:
     name: Create SHA256 checksums
-    needs: [linux, windows]
+    needs: [validate, linux-native, appimage, windows]
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      PACKAGE_TAG: ${{ needs.validate.outputs.tag }}
     steps:
-      - name: Download archives
+      - name: Download packages
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: artifacts
           merge-multiple: true
-
       - name: Generate and verify SHA256 checksums
         shell: bash
         working-directory: artifacts
         run: |
           set -euo pipefail
-          tag="${GITHUB_REF_NAME}"
-          linux_archive="RecoilModelEditor-${tag}-linux-x86_64.tar.gz"
-          windows_archive="RecoilModelEditor-${tag}-windows-x86_64.zip"
-          checksums="RecoilModelEditor-${tag}-SHA256SUMS.txt"
-          test -f "$linux_archive"
-          test -f "$windows_archive"
-          sha256sum -- "$linux_archive" "$windows_archive" > "$checksums"
-          sha256sum --check "$checksums"
-
+          prefix="RecoilModelEditor-${PACKAGE_TAG}"
+          assets=(
+            "$prefix-fedora44-x86_64.rpm"
+            "$prefix-debian13-x86_64.deb"
+            "$prefix-ubuntu26.04-x86_64.deb"
+            "$prefix-linux-x86_64.AppImage"
+            "$prefix-linux-x86_64.tar.gz"
+            "$prefix-windows-x86_64.zip"
+          )
+          for asset in "${assets[@]}"; do test -s "$asset"; done
+          sha256sum -- "${assets[@]}" > "$prefix-SHA256SUMS.txt"
+          sha256sum --check "$prefix-SHA256SUMS.txt"
       - name: Upload checksums
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -233,37 +378,36 @@ jobs:
 
   release:
     name: Publish GitHub Release
-    needs: checksums
-    if: success() && startsWith(github.ref, 'refs/tags/v')
+    needs: [validate, checksums]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
+    env:
+      PACKAGE_TAG: ${{ needs.validate.outputs.tag }}
     steps:
       - name: Download release artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: release-assets
           merge-multiple: true
-
-      - name: Create GitHub Release for pushed tag
+      - name: Verify and publish release assets
+        working-directory: release-assets
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         shell: bash
         run: |
           set -euo pipefail
-          tag="${GITHUB_REF_NAME}"
-          linux_archive="release-assets/RecoilModelEditor-${tag}-linux-x86_64.tar.gz"
-          windows_archive="release-assets/RecoilModelEditor-${tag}-windows-x86_64.zip"
-          checksums="release-assets/RecoilModelEditor-${tag}-SHA256SUMS.txt"
-          for asset in "$linux_archive" "$windows_archive" "$checksums"; do
-            test -f "$asset"
-          done
-          gh release create "$tag" \
-            --verify-tag \
-            --title "Recoil Model Editor ${tag}" \
-            --generate-notes \
-            "$linux_archive" \
-            "$windows_archive" \
-            "$checksums"
+          prefix="RecoilModelEditor-${PACKAGE_TAG}"
+          sha256sum --check "$prefix-SHA256SUMS.txt"
+          gh release create "$PACKAGE_TAG" --verify-tag \
+            --title "Recoil Model Editor ${PACKAGE_TAG}" --generate-notes \
+            "$prefix-fedora44-x86_64.rpm" \
+            "$prefix-debian13-x86_64.deb" \
+            "$prefix-ubuntu26.04-x86_64.deb" \
+            "$prefix-linux-x86_64.AppImage" \
+            "$prefix-linux-x86_64.tar.gz" \
+            "$prefix-windows-x86_64.zip" \
+            "$prefix-SHA256SUMS.txt"

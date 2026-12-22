@@ -1,8 +1,7 @@
 # Упаковка и интеграция в рабочий стол
 
 Каталог содержит файлы интеграции для Linux-дистрибутивов и исходники для сборки портативного
-Windows-пакета. Скрипты используют штатные цели CMake (`cmake --install --prefix`) и **не**
-изменяют `CMakeLists.txt`; CPack в проекте не подключён.
+Windows-пакета. Скрипты и CPack используют штатные цели CMake (`cmake --install`).
 
 ## Содержимое каталога
 
@@ -124,8 +123,7 @@ tar -xzf dist/RecoilModelEditor-v0.1.0-linux-x86_64.tar.gz
 - **Qt 6, Assimp и другие разделяемые библиотеки не встраиваются в архив.** На целевой системе
   должны быть установлены совместимые runtime-пакеты Qt 6 (`qt6-qtbase`, `qt6-qtbase-gui` и т. п.) и
   Assimp. Это переносимая установка в `usr/`-дерево, а не самодостаточный AppImage.
-- **AppImage, Flatpak, Snap, deb/rpm и код-подпись не реализованы.** Скрипт создаёт только
-  staging-каталог и `tar.gz`.
+- Этот скрипт создаёт только staging-каталог и `tar.gz`. RPM, DEB и AppImage собирает отдельный release workflow (см. ниже). Flatpak, Snap и код-подпись не настроены.
 - **MIME-тип `application/x-rmodel` не регистрируется** (в проекте нет `.rmodel`-ассоциации
   shared-mime-info), поэтому `MimeType=` в desktop-файле намеренно отсутствует.
 - **Лицензия:** в репозитории нет файла `LICENSE`, основная лицензия проекта ещё не выбрана; в
@@ -193,3 +191,39 @@ xmllint --noout packaging/io.github.recoil_model_editor.RecoilModelEditor.metain
 `desktop-file-validate` и `xmllint` в среде разработки завершаются с кодом `0` (с hint о
 категориях). `appstreamcli` сообщает только предупреждение `url-homepage-missing` из-за
 отсутствующего реального URL проекта.
+
+
+## Автоматические сборки GitHub Releases (x86_64)
+
+| Формат | Целевая система | Установка |
+| --- | --- | --- |
+| `*-fedora44-x86_64.rpm` | Fedora 44 | `sudo dnf install ./RecoilModelEditor-v0.1.0-fedora44-x86_64.rpm` |
+| `*-debian13-x86_64.deb` | Debian 13 | `sudo apt install ./RecoilModelEditor-v0.1.0-debian13-x86_64.deb` |
+| `*-ubuntu26.04-x86_64.deb` | Ubuntu 26.04 | `sudo apt install ./RecoilModelEditor-v0.1.0-ubuntu26.04-x86_64.deb` |
+| `*-linux-x86_64.AppImage` | Linux x86_64 с glibc не старее Ubuntu 24.04 | `chmod +x RecoilModelEditor-v0.1.0-linux-x86_64.AppImage` и затем запуск файла |
+| `*-windows-x86_64.zip` | Windows x86_64 (MSYS2 UCRT64) | Распакуйте и запустите `bin/recoil-model-editor.exe` |
+| `*-linux-x86_64.tar.gz` | Совместимая система Fedora с установленными runtime-библиотеками | Распакуйте и запустите `usr/bin/recoil-model-editor` |
+
+Нативные пакеты устанавливают редактор, CLI, desktop-файл, иконку и метаданные;
+зависимости RPM/DEB определяются CPack с помощью инструментов дистрибутива.
+RPM для Fedora не означает гарантированную совместимость с RHEL/Rocky/AlmaLinux.
+AppImage содержит необходимые Qt 6.8.3 и прочие переносимые библиотеки; kernel,
+системная glibc, драйвер OpenGL 3.3 и совместимый графический стек остаются
+требованиями к хосту. На системах без FUSE можно использовать `--appimage-extract-and-run`.
+Динамические библиотеки Qt можно заменить после извлечения AppImage. Исходный код Qt
+6.8.3 доступен в [официальном архиве](https://download.qt.io/archive/qt/6.8/6.8.3/submodules/),
+лицензионные сведения — в `THIRD_PARTY_NOTICES.md`.
+
+`.github/workflows/release.yml` проверяет пакеты на PR с изменениями упаковки и
+при ручном запуске (Actions → Release → Run workflow); такие запуски не публикуют релиз.
+Для публикации сначала измените `project(... VERSION ...)` в CMakeLists.txt (если
+выпускается новая версия), дождитесь зелёного CI, затем отправьте соответствующий
+тег `vX.Y.Z`. Например, для версии 0.1.0:
+
+```bash
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+Публикация запускается только после успешных сборок, проверок архивов и SHA256.
+Архивы и файл `*-SHA256SUMS.txt` находятся на странице GitHub Releases.

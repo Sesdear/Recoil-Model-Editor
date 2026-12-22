@@ -218,6 +218,37 @@ install(FILES
     CONTRIBUTING.md
     SECURITY.md
     THIRD_PARTY_NOTICES.md
+    LICENSE
     DESTINATION ${CMAKE_INSTALL_DOCDIR}
     OPTIONAL
 )
+
+
+# Native Linux distribution packages reuse the normal install tree.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND RME_BUILD_GUI AND RME_BUILD_CLI)
+    install(FILES packaging/recoil-model-editor.desktop DESTINATION share/applications)
+    install(FILES packaging/icons/recoil-model-editor.svg DESTINATION share/icons/hicolor/scalable/apps)
+    install(FILES packaging/io.github.recoil_model_editor.RecoilModelEditor.metainfo.xml DESTINATION share/metainfo)
+    install(FILES packaging/QUICKSTART.md DESTINATION ${CMAKE_INSTALL_DOCDIR})
+    install(FILES packaging/README.md DESTINATION ${CMAKE_INSTALL_DOCDIR} RENAME PACKAGING.md)
+    set(CPACK_PACKAGE_NAME "recoil-model-editor")
+    set(CPACK_PACKAGE_VENDOR "Recoil Model Editor")
+    set(CPACK_PACKAGE_CONTACT "Recoil Model Editor maintainers")
+    set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "3D model editor and S3O/Lua package exporter for Recoil Engine")
+    set(CPACK_PACKAGE_HOMEPAGE_URL "https://github.com/Sesdear/Recoil-Model-Editor")
+    set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
+    set(CPACK_PACKAGING_INSTALL_PREFIX "/usr")
+    set(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE")
+    set(CPACK_DEBIAN_PACKAGE_MAINTAINER "Recoil Model Editor maintainers <56186901+Sesdear@users.noreply.github.com>")
+    set(CPACK_DEBIAN_PACKAGE_SECTION "graphics")
+    set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
+    set(CPACK_DEBIAN_PACKAGE_DEPENDS "qt6-qpa-plugins")
+    set(CPACK_RPM_PACKAGE_LICENSE "GPL-3.0-only")
+    set(CPACK_RPM_PACKAGE_GROUP "Applications/Multimedia")
+    set(CPACK_RPM_PACKAGE_AUTOREQPROV ON)
+    set(CPACK_RPM_PACKAGE_REQUIRES "qt6-qtbase-gui")
+    set(CPACK_RPM_EXCLUDE_FROM_AUTO_FILELIST_ADDITION
+        "/usr/share/metainfo" "/usr/share/icons" "/usr/share/icons/hicolor"
+        "/usr/share/icons/hicolor/scalable" "/usr/share/icons/hicolor/scalable/apps")
+    include(CPack)
+endif()
