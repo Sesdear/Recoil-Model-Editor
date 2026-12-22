@@ -53,13 +53,30 @@
 
 | Категория | Генератор | Назначение и основные поля |
 | --- | --- | --- |
-| `unit_def` | `generateUnitDefLua` (`src/exporters/LuaExport.*`) | `local unitDef = { ... }` и `return { <unit> = unitDef }`. Поля из `UnitConfig` (`model.scripting.unit`): `name`, `humanName`, `description`, `side`, `objectname`, `script`, `buildPic`, `category`, `health`, `metalCost`, `energyCost`, `buildTime`, `footprintX/Z`, `sightDistance`, `canMove`, `movementClass`, `speed`, `rSpeed`, `maxAcc`, `maxDec`, `turnRate`, `turnInPlace`, `canAttack`, `canGuard`, `canPatrol`, `builder`, `reclaimable`, `repairable`. Плюс плоские ключи коллизий `collisionVolume*`, `selectionVolume*`, `usePieceCollisionVolumes`, `usePieceSelectionVolumes`. Отключённые объёмы не пишутся строкой `"Disabled"` (движок трактовал бы её как Sphere): ключи опускаются с предупреждением. |
+| `unit_def` | `generateUnitDefLua` (`src/exporters/LuaExport.*`) | `local unitDef = { ... }` и `return { <unit> = unitDef }`. Поля из `UnitConfig` (`model.scripting.unit`): `name`, `humanName`, `description`, `side`, `objectname`, `script`, `buildPic`, `category`, `health`, `metalCost`, `energyCost`, `buildTime`, `footprintX/Z`, `sightDistance`, `canMove`, `movementClass`, `speed`, `rSpeed`, `maxAcc`, `maxDec`, `turnRate`, `turnInPlace`, `canAttack`, `canGuard`, `canPatrol`, `builder`, `reclaimable`, `repairable`. Плюс плоские ключи коллизий `collisionVolume*`, `selectionVolume*`, `usePieceCollisionVolumes`, `usePieceSelectionVolumes`. Отключённые объёмы не пишутся строкой `"Disabled"` (движок трактовал бы её как Sphere): ключи опускаются с предупреждением. Сам режим (`UnitMode`) в UnitDef не пишется — ключей `mode`/`unitType` нет. |
 | `unit_script` | `generateUnitScriptLua` (`src/scripting/UnitScriptGenerator.*`, `src/exporters/LuaAnimation.cpp`) | Объявляет каждую достижимую деталь `local piece_<имя> = piece("<имя>")` (1-based preorder), генерирует `Run_/Play_/Stop_`, `script.Create/Activate/Deactivate`, анимации и при `usePieceCollisionVolumes` — `SetupPieceCollisionVolumes()` с `Spring.SetUnitPieceCollisionVolumeData`. Комментарии и локальные переменные ролей только для существующих деталей. Опции `UnitScriptOptions`: `includeAnimations`, `includePieceCollision`, `declarePieces`, `includeRolesComment`. |
 | `weapon_defs` | `generateWeaponDefsLua` (`src/scripting/WeaponDefGenerator.*`) | `return { ["<unit>_weapon"] = weaponDef }` с документированными полями `name`, `weaponType`, `range`, `reloadTime`, `damage`, `weaponVelocity`, `areaOfEffect` и др. Значения — редактируемые заглушки, производные от `UnitConfig`. |
 | `collision` | `generateCollisionConfigLua` (`src/scripting/CollisionGenerator.*`) | `local pieceCollisionVolumes = { { index, name, enabled, type, axis, scales, offsets }, ... }` в preorder и плоская таблица UnitDef-ключей коллизий/выделения (`return collision`). Не содержит `"Disabled"`. |
 | `animations` | `generateAnimationsConfigLua` (`src/scripting/AnimationGenerator.*`) | Отдельный Lua-скрипт только с объявлениями деталей, анимациями и call-in-ами, без per-piece коллизий. |
 | `feature_defs` | `generateFeatureDefsLua` (`src/scripting/FeatureDefGenerator.*`) | `return { ["<unit>_feature"] = featureDef }` с `object`, `description`, `health`, `metal`, `energy`, `footprintX/Z`, `collisionVolume*`, `selectionVolume*`. Генерируется при наличии категории в рабочем пространстве или явном запросе. |
 | `other` | `generateScriptContentForPath` (`src/scripting/ScriptGenerator.*`) | Безопасный шаблон пользовательского Lua-модуля. |
+
+Режим юнита (`UnitMode`, `src/scripting/ScriptTypes.h`; помощники в `src/scripting/UnitModes.*`)
+управляет видимостью полей в визуальной форме и фильтрует набор полей, который пишет
+`generateUnitDefLua` (`unitModeVisibility`):
+
+- `custom` (значение по умолчанию для старых проектов) сохраняет прежний полный набор полей и не
+  меняет значения автоматически;
+- `building` скрывает параметры движения (`movementClass`, `speed`, `rSpeed`, `maxAcc`, `maxDec`,
+  `turnRate`, `turnInPlace`), значения по умолчанию делают здание неподвижным и отключают
+  атаку/охрану/патруль/строительство;
+- `combat_unit` показывает параметры движения, атаки/охраны/патруля и сводку оружия (только
+  существующие WeaponDefs; режим не создаёт и не назначает оружие);
+- `non_combat_unit` ограничивает возможности, по умолчанию отключает атаку и не создаёт WeaponDef;
+- `builder` оставляет поддерживаемые флаги строительства/переработки/ремонта и параметры движения;
+  `buildDistance`, `buildSpeed` и `workertime` не входят в `UnitConfig` и не генерируются;
+- `aircraft`/`naval_unit` выводят только проверенные общие поля; специфические параметры полёта и
+  воды не поддерживаются, генерация UnitDef сопровождается предупреждением.
 
 `generateScriptContent`/`generateScriptContentForPath` (`src/scripting/ScriptGenerator.h`) создают
 один файл; `generateAllScriptContents` всегда включает `UnitDef` и `UnitScript`, а остальные
@@ -76,7 +93,14 @@
 
 `src/app/UnitVisualForm.*` редактирует `UnitConfig` по группам: основная информация,
 характеристики, передвижение, возможности; группа коллизий только отображает сводку модели
-(`setModelCollisionSummary`).
+(`setModelCollisionSummary`). Выбор режима (`UnitMode`) управляет видимостью полей и безопасными
+значениями по умолчанию (`unitModeVisibility`, `applyUnitModeDefaults`). Режимы: `building`,
+`combat_unit`, `non_combat_unit`, `builder`, `aircraft`, `naval_unit`, `custom`; `custom` —
+значение по умолчанию для старых проектов. `applyUnitModeDefaults` меняет только связанные с
+режимом флаги (движение, атака, охрана, патруль, строительство, переработка, ремонт), сохраняя
+идентичность, стоимость, `health` и остальные значения пользователя. У `aircraft`/`naval_unit`
+специфические поля полёта/воды не поддерживаются и отложены; у `building` не поддерживается
+`yardMap`.
 
 - `parseUnitDefLuaForVisual(code, model)` (`src/scripting/UnitDefLua.h`) статически разбирает
   `local unitDef = { ... }` (или таблицу в `return { ... }`) и возвращает `ParsedUnitDef`
@@ -87,9 +111,14 @@
 - `updateUnitDefLuaFields(code, config, model, outCode, diagnostics)` заменяет только управляемые
   скалярные/строковые/логические поля в существующем литерале таблицы, сохраняя комментарии,
   пользовательские поля, вложенные таблицы, функции внутри `unitDef` и код вне таблицы; при
-  необходимости добавляет отсутствующие управляемые поля. Для пустого/пробельного кода генерирует
-  новый UnitDef. При небезопасном исходнике возвращает `false`, оставляет `outCode` равным
-  исходнику и добавляет предупреждение.
+  необходимости добавляет отсутствующие управляемые поля, но только если они видимы в выбранном
+  режиме (`unitFieldVisibleForMode`); уже присутствующие скрытые поля не удаляются из исходника
+  (они синхронизируются с текущими значениями конфигурации). Для
+  пустого/пробельного кода генерирует новый отфильтрованный по режиму UnitDef. При небезопасном
+  исходнике возвращает `false`, оставляет `outCode` равным исходнику и добавляет предупреждение.
+- При смене режима у уже заполненной конфигурации (`unitModeChangeNeedsConfirmation`)
+  предлагается применить настройки режима, оставить текущие значения или отменить изменение;
+  повторный выбор того же режима значения не сбрасывает.
 - В режиме Visual изменения формы сразу синхронизируются с буфером редактора (через
   `updateUnitDefLuaFields`) и сохраняются в `model.scripting.unit` при применении/сохранении.
   Переключение Code → Visual разбирает текущий буфер; при небезопасном коде показывается
@@ -166,8 +195,9 @@
 и сериализуется в необязательный объект `model.scripting` манифеста `.rmodel`
 (`src/project/ProjectIO.cpp`; полное описание — [PROJECT_FORMAT.md](PROJECT_FORMAT.md), 2.10):
 
-- `initialized`, `unit` (все поля `UnitConfig`, конечность чисел проверяется, при чтении
-  вызывается `sanitizeUnitConfig`);
+- `initialized`, `unit` (все поля `UnitConfig`, включая строковый `mode`; конечность чисел
+  проверяется, при чтении вызывается `sanitizeUnitConfig`, отсутствующий или неизвестный `mode`
+  даёт `custom`);
 - `pieceRoles` (`"<PieceId>": "<role key>"`);
 - `files`: `path`, `kind`, `content`, `lastGeneratedContent`, `sourceFingerprint`,
   `excludedFromGeneration`, `autoGenerated`, `hasManualEdits`; `path` проверяется

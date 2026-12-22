@@ -264,6 +264,11 @@ quads преобразуются в треугольники тем же пра�
   (в `unit_script.lua` gadget `UNITSCRIPT_DIR` = `scripts/`). Поэтому в UnitDef пишется, например,
   `script = "myunit.lua"` для файла `scripts/myunit.lua`.
 - Поле `objectname` — простое имя `<name>.s3o`; движок сам добавляет `objects3d/`.
+- Режим юнита (`UnitMode`) — только метаданные редактора: он хранится в `.rmodel`
+  (`model.scripting.unit.mode`) и влияет на видимость полей формы и набор генерируемых полей
+  UnitDef. В Lua не пишутся ключи `mode`/`unitType` и неподдерживаемые специфические поля
+  (например, параметры полёта Aircraft или воды Naval Unit): для таких режимов генератор
+  ограничивается проверенными общими полями UnitDef и выдаёт предупреждение.
 - Unit script `scripts/<unit>.lua` загружается gadget'ом `unit_script.lua`: перед текстом скрипта
   подставляется `gamedata/unit_script_header.lua`, который локализует `unitID`, `unitDefID`,
   `UnitDef`, `UnitScript`, `Hide`, `Show`, `Move`, `Turn`, `Spin`, `StopSpin`, `Scale`,

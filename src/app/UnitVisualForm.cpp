@@ -2,15 +2,19 @@
 
 #include "collision/CollisionVolumes.h"
 #include "core/Geometry.h"
+#include "scripting/UnitModes.h"
 
 #include <QAbstractSpinBox>
 #include <QCheckBox>
+#include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
 #include <QFrame>
 #include <QGroupBox>
+#include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QPushButton>
 #include <QScrollArea>
 #include <QSignalBlocker>
 #include <QSizePolicy>
@@ -110,6 +114,15 @@ struct UnitVisualForm::Impl {
     QScrollArea* scrollArea = nullptr;
     QWidget* content = nullptr;
 
+    QComboBox* modeCombo = nullptr;
+    QLabel* modeDescriptionLabel = nullptr;
+    QLabel* modeUnsupportedNote = nullptr;
+    QWidget* modeConfirmPanel = nullptr;
+    QLabel* modeConfirmLabel = nullptr;
+    QPushButton* modeApplyButton = nullptr;
+    QPushButton* modeKeepButton = nullptr;
+    QPushButton* modeCancelButton = nullptr;
+
     QLineEdit* internalNameEdit = nullptr;
     QLineEdit* displayNameEdit = nullptr;
     QLineEdit* descriptionEdit = nullptr;
@@ -142,6 +155,12 @@ struct UnitVisualForm::Impl {
     QCheckBox* reclaimableCheck = nullptr;
     QCheckBox* repairableCheck = nullptr;
 
+    QFormLayout* movementLayout = nullptr;
+    QFormLayout* abilitiesLayout = nullptr;
+
+    QGroupBox* weaponsGroup = nullptr;
+    QLabel* weaponsSummaryLabel = nullptr;
+
     QLabel* collisionSummaryLabel = nullptr;
 
     std::vector<QWidget*> editableWidgets;
@@ -149,10 +168,14 @@ struct UnitVisualForm::Impl {
     bool warningActive = false;
     bool editable = true;
 
+    UnitMode currentMode = UnitMode::Custom;
+    UnitMode pendingMode = UnitMode::Custom;
+    bool modeConfirmationPending = false;
+
     explicit Impl(UnitVisualForm* owner) : form(owner) {
         buildUi();
         connectSignals();
-        applyEditableState();
+        refreshModeUi();
     }
 
     void addEditable(QWidget* widget) {
@@ -188,6 +211,77 @@ struct UnitVisualForm::Impl {
         contentLayout->setContentsMargins(0, 0, 0, 0);
         contentLayout->setSpacing(6);
         scrollArea->setWidget(content);
+
+        // --- Unit mode selector (always at the very top) ---
+        auto* modeGroup = new QGroupBox(QStringLiteral("Режим юнита"), content);
+        modeGroup->setObjectName(QStringLiteral("rmeUnitModeGroup"));
+        auto* modeLayout = new QVBoxLayout(modeGroup);
+        modeLayout->setContentsMargins(8, 6, 8, 6);
+        modeLayout->setSpacing(4);
+
+        auto* modeRow = new QHBoxLayout();
+        auto* modeLabel = new QLabel(QStringLiteral("Тип юнита:"), modeGroup);
+        modeRow->addWidget(modeLabel);
+        modeCombo = new QComboBox(modeGroup);
+        modeCombo->setObjectName(QStringLiteral("rmeUnitModeCombo"));
+        modeCombo->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        for (UnitMode mode : allUnitModes()) {
+            const QString text = toQString(unitModeDisplayName(mode)) + QStringLiteral(" — ") +
+                                 toQString(unitModeLabelRu(mode));
+            modeCombo->addItem(text, toQString(unitModeKey(mode)));
+            const int index = modeCombo->count() - 1;
+            modeCombo->setItemData(index,
+                                   toQString(unitModeDescriptionRu(mode)) + QLatin1Char('\n') +
+                                       toQString(unitModeDescriptionEn(mode)),
+                                   Qt::ToolTipRole);
+        }
+        modeRow->addWidget(modeCombo, 1);
+        modeLayout->addLayout(modeRow);
+
+        modeDescriptionLabel = new QLabel(modeGroup);
+        modeDescriptionLabel->setObjectName(QStringLiteral("rmeUnitModeDescription"));
+        modeDescriptionLabel->setWordWrap(true);
+        modeDescriptionLabel->setTextFormat(Qt::PlainText);
+        modeDescriptionLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        modeLayout->addWidget(modeDescriptionLabel);
+
+        modeUnsupportedNote = new QLabel(modeGroup);
+        modeUnsupportedNote->setObjectName(QStringLiteral("rmeUnitModeUnsupportedNote"));
+        modeUnsupportedNote->setProperty("rmeRole", QStringLiteral("hint"));
+        modeUnsupportedNote->setWordWrap(true);
+        modeUnsupportedNote->setTextFormat(Qt::PlainText);
+        modeUnsupportedNote->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        modeLayout->addWidget(modeUnsupportedNote);
+
+        modeConfirmPanel = new QWidget(modeGroup);
+        modeConfirmPanel->setObjectName(QStringLiteral("rmeUnitModeConfirmPanel"));
+        auto* confirmLayout = new QVBoxLayout(modeConfirmPanel);
+        confirmLayout->setContentsMargins(0, 0, 0, 0);
+        confirmLayout->setSpacing(4);
+        modeConfirmLabel = new QLabel(modeConfirmPanel);
+        modeConfirmLabel->setObjectName(QStringLiteral("rmeUnitModeConfirmLabel"));
+        modeConfirmLabel->setWordWrap(true);
+        modeConfirmLabel->setTextFormat(Qt::PlainText);
+        confirmLayout->addWidget(modeConfirmLabel);
+        auto* confirmButtons = new QHBoxLayout();
+        modeApplyButton = new QPushButton(QStringLiteral("Применить настройки режима"), modeConfirmPanel);
+        modeApplyButton->setObjectName(QStringLiteral("rmeUnitModeApplyButton"));
+        modeApplyButton->setAutoDefault(false);
+        modeKeepButton = new QPushButton(QStringLiteral("Сохранить текущие значения"), modeConfirmPanel);
+        modeKeepButton->setObjectName(QStringLiteral("rmeUnitModeKeepButton"));
+        modeKeepButton->setAutoDefault(false);
+        modeCancelButton = new QPushButton(QStringLiteral("Отмена"), modeConfirmPanel);
+        modeCancelButton->setObjectName(QStringLiteral("rmeUnitModeCancelButton"));
+        modeCancelButton->setAutoDefault(false);
+        confirmButtons->addWidget(modeApplyButton);
+        confirmButtons->addWidget(modeKeepButton);
+        confirmButtons->addWidget(modeCancelButton);
+        confirmButtons->addStretch(1);
+        confirmLayout->addLayout(confirmButtons);
+        modeConfirmPanel->setVisible(false);
+        modeLayout->addWidget(modeConfirmPanel);
+
+        contentLayout->addWidget(modeGroup);
 
         // --- Basic information ---
         auto* basicGroup = new QGroupBox(QStringLiteral("Основная информация"), content);
@@ -279,7 +373,7 @@ struct UnitVisualForm::Impl {
         // --- Movement ---
         auto* movementGroup = new QGroupBox(QStringLiteral("Передвижение"), content);
         movementGroup->setObjectName(QStringLiteral("rmeUnitMovementGroup"));
-        QFormLayout* movementLayout = makeGroupLayout(movementGroup);
+        movementLayout = makeGroupLayout(movementGroup);
 
         canMoveCheck = makeCheck(movementGroup, "rmeUnitCanMoveCheck",
                                  QStringLiteral("Может двигаться (canMove)"),
@@ -330,7 +424,7 @@ struct UnitVisualForm::Impl {
         // --- Abilities ---
         auto* abilitiesGroup = new QGroupBox(QStringLiteral("Возможности"), content);
         abilitiesGroup->setObjectName(QStringLiteral("rmeUnitAbilitiesGroup"));
-        QFormLayout* abilitiesLayout = makeGroupLayout(abilitiesGroup);
+        abilitiesLayout = makeGroupLayout(abilitiesGroup);
 
         canAttackCheck = makeCheck(abilitiesGroup, "rmeUnitCanAttackCheck",
                                    QStringLiteral("Может атаковать (canAttack)"),
@@ -367,6 +461,23 @@ struct UnitVisualForm::Impl {
             addEditable(widget);
         }
         contentLayout->addWidget(abilitiesGroup);
+
+        // --- Weapons (read-only summary) ---
+        weaponsGroup = new QGroupBox(QStringLiteral("Оружие"), content);
+        weaponsGroup->setObjectName(QStringLiteral("rmeUnitWeaponsGroup"));
+        auto* weaponsLayout = new QVBoxLayout(weaponsGroup);
+        weaponsLayout->setContentsMargins(8, 6, 8, 6);
+        weaponsLayout->setSpacing(4);
+
+        weaponsSummaryLabel = new QLabel(weaponsGroup);
+        weaponsSummaryLabel->setObjectName(QStringLiteral("rmeUnitWeaponsSummary"));
+        weaponsSummaryLabel->setWordWrap(true);
+        weaponsSummaryLabel->setTextFormat(Qt::PlainText);
+        weaponsSummaryLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        weaponsSummaryLabel->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+        weaponsLayout->addWidget(weaponsSummaryLabel);
+
+        contentLayout->addWidget(weaponsGroup);
 
         // --- Collisions (read-only summary) ---
         auto* collisionGroup = new QGroupBox(QStringLiteral("Коллизии"), content);
@@ -427,6 +538,15 @@ struct UnitVisualForm::Impl {
                                  canPatrolCheck, builderCheck, reclaimableCheck, repairableCheck}) {
             connectCheck(check);
         }
+
+        QObject::connect(modeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), form,
+                         [this](int) { onModeIndexChanged(); });
+        QObject::connect(modeApplyButton, &QPushButton::clicked, form,
+                         [this]() { commitPendingMode(true); });
+        QObject::connect(modeKeepButton, &QPushButton::clicked, form,
+                         [this]() { commitPendingMode(false); });
+        QObject::connect(modeCancelButton, &QPushButton::clicked, form,
+                         [this]() { cancelModeConfirmation(); });
     }
 
     void emitEdited() {
@@ -434,11 +554,192 @@ struct UnitVisualForm::Impl {
         emit form->configEdited();
     }
 
-    void applyEditableState() {
-        const bool enabled = editable && !warningActive;
-        for (QWidget* widget : editableWidgets) {
-            widget->setEnabled(enabled);
+    void selectModeCombo(UnitMode mode) {
+        if (modeCombo == nullptr) return;
+        QSignalBlocker blocker(modeCombo);
+        const int index = modeCombo->findData(toQString(unitModeKey(mode)));
+        if (index >= 0) modeCombo->setCurrentIndex(index);
+    }
+
+    void updateModeTexts(UnitMode mode) {
+        if (modeDescriptionLabel != nullptr) {
+            modeDescriptionLabel->setText(toQString(unitModeDescriptionRu(mode)));
+            modeDescriptionLabel->setToolTip(toQString(unitModeDescriptionRu(mode)) +
+                                             QLatin1Char('\n') +
+                                             toQString(unitModeDescriptionEn(mode)));
         }
+        if (modeUnsupportedNote != nullptr) {
+            const QString note = toQString(unitModeUnsupportedNoteRu(mode));
+            modeUnsupportedNote->setText(note);
+            modeUnsupportedNote->setVisible(!note.isEmpty());
+        }
+    }
+
+    static void setFormRowVisible(QFormLayout* layout, QWidget* field, bool visible) {
+        if (layout == nullptr || field == nullptr) return;
+        field->setVisible(visible);
+        if (QWidget* label = layout->labelForField(field)) label->setVisible(visible);
+    }
+
+    void applyModeVisibility(UnitMode mode) {
+        const UnitModeVisibility visibility = unitModeVisibility(mode);
+        setFormRowVisible(movementLayout, movementClassEdit, visibility.movementDetails);
+        setFormRowVisible(movementLayout, speedSpin, visibility.movementDetails);
+        setFormRowVisible(movementLayout, rSpeedSpin, visibility.movementDetails);
+        setFormRowVisible(movementLayout, maxAccSpin, visibility.movementDetails);
+        setFormRowVisible(movementLayout, maxDecSpin, visibility.movementDetails);
+        setFormRowVisible(movementLayout, turnRateSpin, visibility.movementDetails);
+        setFormRowVisible(movementLayout, turnInPlaceCheck, visibility.movementDetails);
+        setFormRowVisible(abilitiesLayout, canAttackCheck, visibility.canAttack);
+        setFormRowVisible(abilitiesLayout, canGuardCheck, visibility.canGuard);
+        setFormRowVisible(abilitiesLayout, canPatrolCheck, visibility.canPatrol);
+        setFormRowVisible(abilitiesLayout, builderCheck, visibility.builder);
+        if (weaponsGroup != nullptr) weaponsGroup->setVisible(visibility.weapons);
+    }
+
+    void applyEditableState() {
+        // Enabling/disabling or hiding a focused editor can emit
+        // editingFinished(); never treat that as a user edit.
+        const bool wasUpdating = updating;
+        updating = true;
+        const bool enabled = editable && !warningActive;
+        const bool fieldsEnabled = enabled && !modeConfirmationPending;
+        for (QWidget* widget : editableWidgets) {
+            widget->setEnabled(fieldsEnabled);
+        }
+        if (modeCombo != nullptr) modeCombo->setEnabled(fieldsEnabled);
+        const bool confirmEnabled = enabled && modeConfirmationPending;
+        if (modeConfirmPanel != nullptr) {
+            modeConfirmPanel->setVisible(modeConfirmationPending);
+            modeConfirmPanel->setEnabled(confirmEnabled);
+        }
+        for (QPushButton* button : {modeApplyButton, modeKeepButton, modeCancelButton}) {
+            if (button != nullptr) button->setEnabled(confirmEnabled);
+        }
+        updating = wasUpdating;
+    }
+
+    void refreshModeUi() {
+        const bool wasUpdating = updating;
+        updating = true;
+        selectModeCombo(currentMode);
+        updateModeTexts(currentMode);
+        applyModeVisibility(currentMode);
+        applyEditableState();
+        updating = wasUpdating;
+    }
+
+    void onModeIndexChanged() {
+        if (updating) return;
+        if (modeConfirmationPending) {
+            selectModeCombo(pendingMode);
+            return;
+        }
+        if (warningActive || !editable) {
+            selectModeCombo(currentMode);
+            return;
+        }
+        UnitMode target = currentMode;
+        if (!parseUnitModeKey(toStdString(modeCombo->currentData().toString()), target)) {
+            selectModeCombo(currentMode);
+            return;
+        }
+        if (target == currentMode) return;
+        const UnitConfig current = form->config();
+        if (unitModeChangeNeedsConfirmation(current, target)) {
+            beginModeConfirmation(target);
+            return;
+        }
+        applyModeImmediately(target);
+    }
+
+    void beginModeConfirmation(UnitMode target) {
+        pendingMode = target;
+        modeConfirmationPending = true;
+        modeConfirmLabel->setText(
+            QStringLiteral("Выбран режим «%1» (%2). Изменить уже заполненные параметры?")
+                .arg(toQString(unitModeDisplayName(target)), toQString(unitModeLabelRu(target))));
+        updateModeTexts(target);
+        applyEditableState();
+    }
+
+    void applyModeImmediately(UnitMode target) {
+        UnitConfig candidate = applyUnitModeDefaults(form->config(), target);
+        candidate.mode = target;
+        writeFields(candidate);
+        currentMode = target;
+        refreshModeUi();
+        emitEdited();
+    }
+
+    void commitPendingMode(bool applyDefaults) {
+        if (!modeConfirmationPending || warningActive || !editable) return;
+        const UnitMode target = pendingMode;
+        if (applyDefaults) {
+            UnitConfig candidate = applyUnitModeDefaults(form->config(), target);
+            candidate.mode = target;
+            writeFields(candidate);
+        }
+        modeConfirmationPending = false;
+        pendingMode = target;
+        currentMode = target;
+        refreshModeUi();
+        emitEdited();
+    }
+
+    void cancelModeConfirmation() {
+        if (!modeConfirmationPending) return;
+        modeConfirmationPending = false;
+        pendingMode = currentMode;
+        refreshModeUi();
+    }
+
+    void writeFields(const UnitConfig& config) {
+        const bool wasUpdating = updating;
+        updating = true;
+        std::vector<std::unique_ptr<QSignalBlocker>> blockers;
+        blockers.reserve(editableWidgets.size());
+        for (QWidget* widget : editableWidgets) {
+            blockers.push_back(std::make_unique<QSignalBlocker>(widget));
+        }
+        populateFields(config);
+        updating = wasUpdating;
+    }
+
+    void populateFields(const UnitConfig& config) {
+        internalNameEdit->setText(toQString(config.internalName));
+        displayNameEdit->setText(toQString(config.displayName));
+        descriptionEdit->setText(toQString(config.description));
+        modelNameEdit->setText(toQString(config.modelName));
+        scriptNameEdit->setText(toQString(config.scriptName));
+        iconEdit->setText(toQString(config.icon));
+        categoryEdit->setText(toQString(config.category));
+
+        const auto setDouble = [](QDoubleSpinBox* spin, float value, double fallback) {
+            spin->setValue(std::isfinite(value) ? static_cast<double>(value) : fallback);
+        };
+        setDouble(healthSpin, config.health, 100.0);
+        setDouble(metalCostSpin, config.metalCost, 100.0);
+        setDouble(energyCostSpin, config.energyCost, 1000.0);
+        setDouble(buildTimeSpin, config.buildTime, 100.0);
+        setDouble(sightDistanceSpin, config.sightDistance, 100.0);
+        setDouble(speedSpin, config.speed, 10.0);
+        setDouble(rSpeedSpin, config.rSpeed, 10.0);
+        setDouble(maxAccSpin, config.maxAcc, 1.0);
+        setDouble(maxDecSpin, config.maxDec, 1.0);
+        setDouble(turnRateSpin, config.turnRate, 300.0);
+        footprintXSpin->setValue(config.footprintX);
+        footprintZSpin->setValue(config.footprintZ);
+
+        canMoveCheck->setChecked(config.canMove);
+        movementClassEdit->setText(toQString(config.movementClass));
+        turnInPlaceCheck->setChecked(config.turnInPlace);
+        canAttackCheck->setChecked(config.canAttack);
+        canGuardCheck->setChecked(config.canGuard);
+        canPatrolCheck->setChecked(config.canPatrol);
+        builderCheck->setChecked(config.builder);
+        reclaimableCheck->setChecked(config.reclaimable);
+        repairableCheck->setChecked(config.repairable);
     }
 };
 
@@ -452,48 +753,12 @@ UnitVisualForm::~UnitVisualForm() {
 
 void UnitVisualForm::setConfig(const rme::UnitConfig& config) {
     if (impl_ == nullptr) return;
-    impl_->updating = true;
-    std::vector<std::unique_ptr<QSignalBlocker>> blockers;
-    blockers.reserve(impl_->editableWidgets.size());
-    for (QWidget* widget : impl_->editableWidgets) {
-        blockers.push_back(std::make_unique<QSignalBlocker>(widget));
-    }
-
-    impl_->internalNameEdit->setText(toQString(config.internalName));
-    impl_->displayNameEdit->setText(toQString(config.displayName));
-    impl_->descriptionEdit->setText(toQString(config.description));
-    impl_->modelNameEdit->setText(toQString(config.modelName));
-    impl_->scriptNameEdit->setText(toQString(config.scriptName));
-    impl_->iconEdit->setText(toQString(config.icon));
-    impl_->categoryEdit->setText(toQString(config.category));
-
-    const auto setDouble = [](QDoubleSpinBox* spin, float value, double fallback) {
-        spin->setValue(std::isfinite(value) ? static_cast<double>(value) : fallback);
-    };
-    setDouble(impl_->healthSpin, config.health, 100.0);
-    setDouble(impl_->metalCostSpin, config.metalCost, 100.0);
-    setDouble(impl_->energyCostSpin, config.energyCost, 1000.0);
-    setDouble(impl_->buildTimeSpin, config.buildTime, 100.0);
-    setDouble(impl_->sightDistanceSpin, config.sightDistance, 100.0);
-    setDouble(impl_->speedSpin, config.speed, 10.0);
-    setDouble(impl_->rSpeedSpin, config.rSpeed, 10.0);
-    setDouble(impl_->maxAccSpin, config.maxAcc, 1.0);
-    setDouble(impl_->maxDecSpin, config.maxDec, 1.0);
-    setDouble(impl_->turnRateSpin, config.turnRate, 300.0);
-    impl_->footprintXSpin->setValue(config.footprintX);
-    impl_->footprintZSpin->setValue(config.footprintZ);
-
-    impl_->canMoveCheck->setChecked(config.canMove);
-    impl_->movementClassEdit->setText(toQString(config.movementClass));
-    impl_->turnInPlaceCheck->setChecked(config.turnInPlace);
-    impl_->canAttackCheck->setChecked(config.canAttack);
-    impl_->canGuardCheck->setChecked(config.canGuard);
-    impl_->canPatrolCheck->setChecked(config.canPatrol);
-    impl_->builderCheck->setChecked(config.builder);
-    impl_->reclaimableCheck->setChecked(config.reclaimable);
-    impl_->repairableCheck->setChecked(config.repairable);
-
-    impl_->updating = false;
+    impl_->modeConfirmationPending = false;
+    impl_->pendingMode = config.mode;
+    impl_->currentMode = config.mode;
+    impl_->modeConfirmPanel->setVisible(false);
+    impl_->writeFields(config);
+    impl_->refreshModeUi();
 }
 
 rme::UnitConfig UnitVisualForm::config() const {
@@ -502,6 +767,10 @@ rme::UnitConfig UnitVisualForm::config() const {
         sanitizeUnitConfig(result);
         return result;
     }
+
+    // Only the committed mode is reported; a pending confirmation selection
+    // in the combo box is not applied until the user chooses an action.
+    result.mode = impl_->currentMode;
 
     result.internalName = toStdString(impl_->internalNameEdit->text());
     result.displayName = toStdString(impl_->displayNameEdit->text());
@@ -596,6 +865,20 @@ void UnitVisualForm::setModelCollisionSummary(const rme::Model& model) {
         lines << line;
     }
     impl_->collisionSummaryLabel->setText(lines.join(QLatin1Char('\n')));
+}
+
+void UnitVisualForm::setModelWeaponSummary(const rme::Model& model) {
+    if (impl_ == nullptr || impl_->weaponsSummaryLabel == nullptr) return;
+
+    QStringList lines;
+    for (const ScriptFile& file : model.scripting.files) {
+        if (file.kind == ScriptFileKind::WeaponDefs) lines << toQString(file.path);
+    }
+    if (lines.isEmpty()) {
+        lines << QStringLiteral("WeaponDef не найден в рабочем пространстве; "
+                                "выбор режима не создаёт и не назначает оружие.");
+    }
+    impl_->weaponsSummaryLabel->setText(lines.join(QLatin1Char('\n')));
 }
 
 void UnitVisualForm::setWarning(const QString& warning) {

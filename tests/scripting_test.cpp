@@ -21,6 +21,7 @@
 #include "scripting/ScriptTypes.h"
 #include "scripting/ScriptValidator.h"
 #include "scripting/UnitDefLua.h"
+#include "scripting/UnitModes.h"
 #include "scripting/UnitScriptGenerator.h"
 #include "scripting/WeaponDefGenerator.h"
 
@@ -330,6 +331,7 @@ void expectScriptingStateEqual(const ScriptingState& expected, const ScriptingSt
     EXPECT_EQ(actual.unit.builder, expected.unit.builder);
     EXPECT_EQ(actual.unit.reclaimable, expected.unit.reclaimable);
     EXPECT_EQ(actual.unit.repairable, expected.unit.repairable);
+    EXPECT_EQ(actual.unit.mode, expected.unit.mode);
 
     ASSERT_EQ(actual.pieceRoles.size(), expected.pieceRoles.size());
     for (const auto& [id, role] : expected.pieceRoles) {
@@ -1192,6 +1194,277 @@ return { tank = unitDef }
     EXPECT_EQ(luaStringField(fresh, "movementClass"), std::optional<std::string>("HOVER"));
 }
 
+TEST(ScriptingUnitModesTest, BuildingDefaultsToImmobileAndEmitsNoModeKeys) {
+    EXPECT_EQ(unitModeKey(UnitMode::Building), "building");
+    EXPECT_EQ(unitModeKey(UnitMode::CombatUnit), "combat_unit");
+    EXPECT_EQ(unitModeKey(UnitMode::NonCombatUnit), "non_combat_unit");
+    EXPECT_EQ(unitModeKey(UnitMode::Builder), "builder");
+    EXPECT_EQ(unitModeKey(UnitMode::Aircraft), "aircraft");
+    EXPECT_EQ(unitModeKey(UnitMode::NavalUnit), "naval_unit");
+    EXPECT_EQ(unitModeKey(UnitMode::Custom), "custom");
+
+    UnitMode parsed = UnitMode::Custom;
+    EXPECT_TRUE(parseUnitModeKey("building", parsed));
+    EXPECT_EQ(parsed, UnitMode::Building);
+    EXPECT_TRUE(parseUnitModeKey("non_combat_unit", parsed));
+    EXPECT_EQ(parsed, UnitMode::NonCombatUnit);
+    EXPECT_FALSE(parseUnitModeKey("not_a_mode", parsed));
+
+    ScriptingFixture f = makeScriptingFixture();
+    f.model.scripting.unit = applyUnitModeDefaults(f.model.scripting.unit, UnitMode::Building);
+    EXPECT_EQ(f.model.scripting.unit.mode, UnitMode::Building);
+    EXPECT_FALSE(f.model.scripting.unit.canMove);
+    EXPECT_FALSE(f.model.scripting.unit.canAttack);
+    EXPECT_FALSE(f.model.scripting.unit.canGuard);
+    EXPECT_FALSE(f.model.scripting.unit.canPatrol);
+    EXPECT_FALSE(f.model.scripting.unit.builder);
+    EXPECT_FALSE(unitModeVisibility(UnitMode::Building).movementDetails);
+
+    std::vector<Diagnostic> diags;
+    const std::string lua = generateUnitDefLua(f.model, &diags);
+    expectLuaValid(lua);
+    EXPECT_EQ(luaBoolField(lua, "canMove"), std::optional<bool>(false));
+    EXPECT_EQ(luaBoolField(lua, "canAttack"), std::optional<bool>(false));
+    EXPECT_FALSE(hasLuaField(lua, "speed"));
+    EXPECT_FALSE(hasLuaField(lua, "turnRate"));
+    EXPECT_FALSE(hasLuaField(lua, "mode"));
+    EXPECT_FALSE(hasLuaField(lua, "unitType"));
+    EXPECT_EQ(lua.find("Disabled"), std::string::npos);
+
+    const ParsedUnitDef parsedLua = parseUnitDefLuaForVisual(lua, f.model);
+    ASSERT_TRUE(parsedLua.safeToEdit) << parsedLua.reason;
+    EXPECT_FALSE(parsedLua.config.canMove);
+    EXPECT_EQ(parsedLua.config.mode, UnitMode::Building);
+}
+
+TEST(ScriptingUnitModesTest, CombatUnitShowsWeaponsWithoutInventingWeaponDef) {
+    ScriptingFixture f = makeScriptingFixture();
+    const UnitConfig before = f.model.scripting.unit;
+    const size_t filesBefore = f.model.scripting.files.size();
+    f.model.scripting.unit = applyUnitModeDefaults(before, UnitMode::CombatUnit);
+    EXPECT_EQ(f.model.scripting.files.size(), filesBefore);
+    EXPECT_TRUE(f.model.scripting.unit.canMove);
+    EXPECT_TRUE(f.model.scripting.unit.canAttack);
+    EXPECT_TRUE(f.model.scripting.unit.canGuard);
+    EXPECT_TRUE(f.model.scripting.unit.canPatrol);
+    EXPECT_FALSE(f.model.scripting.unit.builder);
+    EXPECT_TRUE(unitModeVisibility(UnitMode::CombatUnit).weapons);
+    EXPECT_TRUE(unitModeVisibility(UnitMode::CombatUnit).movementDetails);
+
+    const std::string lua = generateUnitDefLua(f.model);
+    expectLuaValid(lua);
+    EXPECT_EQ(luaBoolField(lua, "canAttack"), std::optional<bool>(true));
+    EXPECT_EQ(luaBoolField(lua, "canGuard"), std::optional<bool>(true));
+    EXPECT_EQ(luaBoolField(lua, "canPatrol"), std::optional<bool>(true));
+    EXPECT_FALSE(hasLuaField(lua, "builder"));
+    EXPECT_FALSE(hasLuaField(lua, "weapons"));
+    EXPECT_FALSE(hasLuaField(lua, "mode"));
+    EXPECT_FALSE(hasLuaField(lua, "unitType"));
+    EXPECT_TRUE(hasLuaField(lua, "speed"));
+}
+
+TEST(ScriptingUnitModesTest, NonCombatUnitDefaultsAttackOffAndNoAutomaticWeapons) {
+    ScriptingFixture f = makeScriptingFixture();
+    UnitConfig config = f.model.scripting.unit;
+    config.canAttack = true;
+    config.reclaimable = false;
+    config.repairable = true;
+    config = applyUnitModeDefaults(config, UnitMode::NonCombatUnit);
+    EXPECT_FALSE(config.canAttack);
+    EXPECT_FALSE(config.canGuard);
+    EXPECT_FALSE(config.canPatrol);
+    EXPECT_FALSE(config.builder);
+    EXPECT_TRUE(config.canMove);
+    EXPECT_FALSE(config.reclaimable);
+    EXPECT_TRUE(config.repairable);
+    f.model.scripting.unit = config;
+    f.model.scripting.pieceRoles.clear();
+    f.model.scripting.files.clear();
+
+    const std::vector<GeneratedScript> generated = generateAllScriptContents(f.model, f.model.scripting);
+    bool hasWeaponDefs = false;
+    for (const GeneratedScript& script : generated) {
+        if (script.kind == ScriptFileKind::WeaponDefs) hasWeaponDefs = true;
+    }
+    EXPECT_FALSE(hasWeaponDefs);
+    EXPECT_FALSE(scriptKindHasApplicableData(ScriptFileKind::WeaponDefs, f.model,
+                                             f.model.scripting));
+    const std::string lua = generateUnitDefLua(f.model);
+    expectLuaValid(lua);
+    EXPECT_EQ(luaBoolField(lua, "canAttack"), std::optional<bool>(false));
+    EXPECT_FALSE(hasLuaField(lua, "canGuard"));
+    EXPECT_FALSE(hasLuaField(lua, "canPatrol"));
+    EXPECT_EQ(luaBoolField(lua, "builder"), std::optional<bool>(false));
+    EXPECT_FALSE(hasLuaField(lua, "weapons"));
+
+    // User can still enable attack manually after mode selection.
+    f.model.scripting.unit.canAttack = true;
+    EXPECT_TRUE(scriptKindHasApplicableData(ScriptFileKind::WeaponDefs, f.model,
+                                            f.model.scripting));
+}
+
+TEST(ScriptingUnitModesTest, BuilderShowsSupportedConstructionAndRepairFieldsOnly) {
+    ScriptingFixture f = makeScriptingFixture();
+    UnitConfig config = f.model.scripting.unit;
+    config.builder = false;
+    config.canAttack = true;
+    config = applyUnitModeDefaults(config, UnitMode::Builder);
+    EXPECT_TRUE(config.builder);
+    EXPECT_TRUE(config.reclaimable);
+    EXPECT_TRUE(config.repairable);
+    EXPECT_FALSE(config.canAttack);
+    EXPECT_FALSE(config.canGuard);
+    EXPECT_FALSE(config.canPatrol);
+    EXPECT_TRUE(config.canMove);
+    const UnitModeVisibility visibility = unitModeVisibility(UnitMode::Builder);
+    EXPECT_TRUE(visibility.builder);
+    EXPECT_TRUE(visibility.reclaimable);
+    EXPECT_TRUE(visibility.repairable);
+    EXPECT_FALSE(visibility.canAttack);
+    EXPECT_FALSE(visibility.canGuard);
+    EXPECT_FALSE(visibility.canPatrol);
+    EXPECT_FALSE(visibility.weapons);
+
+    f.model.scripting.unit = config;
+    const std::string lua = generateUnitDefLua(f.model);
+    expectLuaValid(lua);
+    EXPECT_EQ(luaBoolField(lua, "builder"), std::optional<bool>(true));
+    EXPECT_EQ(luaBoolField(lua, "reclaimable"), std::optional<bool>(true));
+    EXPECT_EQ(luaBoolField(lua, "repairable"), std::optional<bool>(true));
+    EXPECT_FALSE(hasLuaField(lua, "canAttack"));
+    EXPECT_FALSE(hasLuaField(lua, "buildDistance"));
+    EXPECT_FALSE(hasLuaField(lua, "buildSpeed"));
+    EXPECT_FALSE(hasLuaField(lua, "workertime"));
+    EXPECT_FALSE(hasLuaField(lua, "mode"));
+}
+
+TEST(ScriptingUnitModesTest, ModeSelectionConfirmationRulesAndCustomBehavior) {
+    UnitConfig fresh;
+    EXPECT_FALSE(unitConfigHasUserData(fresh));
+    EXPECT_FALSE(unitModeChangeNeedsConfirmation(fresh, UnitMode::Building));
+    const UnitConfig building = applyUnitModeDefaults(fresh, UnitMode::Building);
+    EXPECT_FALSE(building.canMove);
+    EXPECT_EQ(building.mode, UnitMode::Building);
+    // Re-selecting the same mode is never a reset trigger.
+    EXPECT_FALSE(unitModeChangeNeedsConfirmation(building, UnitMode::Building));
+
+    UnitConfig filled = fresh;
+    filled.health = 450.0f;
+    filled.metalCost = 300.0f;
+    filled.canAttack = true;
+    EXPECT_TRUE(unitConfigHasUserData(filled));
+    EXPECT_TRUE(unitModeChangeNeedsConfirmation(filled, UnitMode::Building));
+    // Keep-current-values choice: mode changes, user values stay.
+    filled.mode = UnitMode::Building;
+    EXPECT_TRUE(filled.canAttack);
+    EXPECT_EQ(filled.health, 450.0f);
+    // Applying defaults only affects mode-related flags, preserving stats.
+    const UnitConfig applied = applyUnitModeDefaults(filled, UnitMode::CombatUnit);
+    EXPECT_EQ(applied.mode, UnitMode::CombatUnit);
+    EXPECT_EQ(applied.health, 450.0f);
+    EXPECT_EQ(applied.metalCost, 300.0f);
+
+    // Custom changes no values.
+    UnitConfig custom = filled;
+    custom = applyUnitModeDefaults(custom, UnitMode::Custom);
+    EXPECT_EQ(custom.mode, UnitMode::Custom);
+    EXPECT_TRUE(custom.canAttack);
+    EXPECT_EQ(custom.health, 450.0f);
+}
+
+TEST(ScriptingUnitModesTest, AircraftAndNavalUseOnlySupportedCommonFields) {
+    ScriptingFixture f = makeScriptingFixture();
+    for (UnitMode mode : {UnitMode::Aircraft, UnitMode::NavalUnit}) {
+        const UnitConfig config = applyUnitModeDefaults(f.model.scripting.unit, mode);
+        EXPECT_EQ(config.mode, mode);
+        EXPECT_TRUE(config.canMove);
+        EXPECT_FALSE(config.canAttack);
+        EXPECT_FALSE(config.builder);
+        EXPECT_TRUE(unitModeVisibility(mode).movementDetails);
+        EXPECT_FALSE(unitModeVisibility(mode).weapons);
+        EXPECT_TRUE(unitModeVisibility(mode).builder);
+        EXPECT_FALSE(std::string(unitModeUnsupportedNoteRu(mode)).empty());
+        EXPECT_FALSE(std::string(unitModeDescriptionEn(mode)).empty());
+
+        Model model = f.model;
+        model.scripting.unit = config;
+        std::vector<Diagnostic> diags;
+        const std::string lua = generateUnitDefLua(model, &diags);
+        expectLuaValid(lua);
+        EXPECT_EQ(luaBoolField(lua, "canMove"), std::optional<bool>(true));
+        EXPECT_EQ(luaBoolField(lua, "canAttack"), std::optional<bool>(false));
+        EXPECT_EQ(luaBoolField(lua, "builder"), std::optional<bool>(false));
+        EXPECT_FALSE(hasLuaField(lua, "canFly"));
+        EXPECT_FALSE(hasLuaField(lua, "floater"));
+        EXPECT_FALSE(hasLuaField(lua, "waterline"));
+        EXPECT_FALSE(hasLuaField(lua, "mode"));
+        EXPECT_FALSE(hasLuaField(lua, "unitType"));
+        EXPECT_TRUE(hasWarning(diags)) << joinDiagnostics(diags);
+    }
+}
+
+TEST(ScriptingUnitModesTest, ModeSwitchPreservesManualLuaAndCustomFields) {
+    ScriptingFixture f = makeScriptingFixture();
+    const std::string customCode = R"LUA(-- manual header
+local unitDef = {
+    name = "tank",
+    humanName = "Tank Prime",
+    health = 1234.5,
+    canMove = true,
+    speed = 42.5,
+    customField = "keep me",
+    nested = { value = 7 },
+    onCreated = function(unitID)
+        return unitID
+    end,
+}
+-- manual footer
+return { tank = unitDef }
+)LUA";
+    UnitConfig building = f.model.scripting.unit;
+    building = applyUnitModeDefaults(building, UnitMode::Building);
+    building.health = 2500.0f;
+    f.model.scripting.unit = building;
+
+    std::string updated;
+    std::vector<Diagnostic> diags;
+    ASSERT_TRUE(updateUnitDefLuaFields(customCode, building, f.model, updated, &diags))
+        << joinDiagnostics(diags);
+    expectLuaValid(updated);
+    EXPECT_TRUE(contains(updated, "-- manual header"));
+    EXPECT_TRUE(contains(updated, "-- manual footer"));
+    EXPECT_TRUE(contains(updated, "customField = \"keep me\""));
+    EXPECT_TRUE(contains(updated, "nested = { value = 7 }"));
+    EXPECT_TRUE(contains(updated, "onCreated = function(unitID)"));
+    EXPECT_EQ(luaBoolField(updated, "canMove"), std::optional<bool>(false));
+    EXPECT_EQ(luaBoolField(updated, "canAttack"), std::optional<bool>(false));
+    EXPECT_EQ(luaBoolField(updated, "builder"), std::optional<bool>(false));
+    expectLuaNumberNear(updated, "health", 2500.0);
+    // Existing hidden field is preserved, no duplicate or mode keys appear.
+    expectLuaNumberNear(updated, "speed", 42.5);
+    EXPECT_EQ(updated.find("mode ="), std::string::npos);
+    EXPECT_EQ(updated.find("unitType ="), std::string::npos);
+    size_t healthCount = 0;
+    size_t pos = 0;
+    while ((pos = updated.find("health =", pos)) != std::string::npos) {
+        ++healthCount;
+        pos += 8;
+    }
+    EXPECT_EQ(healthCount, 1u);
+
+    // Switching back to Combat Unit inserts fields applicable to that mode
+    // without discarding custom code.
+    UnitConfig combat = applyUnitModeDefaults(building, UnitMode::CombatUnit);
+    combat.health = 2500.0f;
+    std::string combatLua;
+    ASSERT_TRUE(updateUnitDefLuaFields(updated, combat, f.model, combatLua, &diags));
+    expectLuaValid(combatLua);
+    EXPECT_EQ(luaBoolField(combatLua, "canMove"), std::optional<bool>(true));
+    EXPECT_EQ(luaBoolField(combatLua, "canAttack"), std::optional<bool>(true));
+    EXPECT_TRUE(contains(combatLua, "customField = \"keep me\""));
+    EXPECT_TRUE(contains(combatLua, "-- manual footer"));
+}
+
 TEST(ScriptingUnitDefLuaTest, UnsafeSourcesAreRejectedWithoutModification) {
     const std::vector<std::string> unsafeSources = {
         // Computed / non-literal managed value.
@@ -1920,6 +2193,7 @@ TEST(ScriptingProjectIoTest, ScriptingStateRoundtripDeterministicAndFormatVersio
     ScriptingFixture f = makeScriptingFixture();
     Model model = f.model;
     model.scripting.initialized = true;
+    model.scripting.unit.mode = UnitMode::CombatUnit;
     model.scripting.files.clear();
     const std::string fingerprint = computeModelFingerprint(model);
     ScriptFile file1;
@@ -1965,6 +2239,7 @@ TEST(ScriptingProjectIoTest, ScriptingStateRoundtripDeterministicAndFormatVersio
         const std::string manifest(entry.data.begin(), entry.data.end());
         EXPECT_TRUE(contains(manifest, "\"formatVersion\":1"));
         EXPECT_TRUE(contains(manifest, "\"scripting\""));
+        EXPECT_TRUE(contains(manifest, "\"mode\":\"combat_unit\""));
         EXPECT_TRUE(contains(manifest, "\"unit_def\""));
         EXPECT_TRUE(contains(manifest, "\"path\":\"units/tank.lua\""));
     }
@@ -2003,6 +2278,35 @@ TEST(ScriptingProjectIoTest, OldProjectWithoutScriptingUsesDefaults) {
     EXPECT_TRUE(loaded->scripting.pieceRoles.empty());
 }
 
+TEST(ScriptingProjectIoTest, ProjectWithoutSavedModeLoadsCustomWithoutChangingValues) {
+    ScriptingFixture f = makeScriptingFixture();
+    Model model = f.model;
+    model.scripting.initialized = true;
+    model.scripting.unit.mode = UnitMode::Building;
+    model.scripting.unit.canMove = false;
+    model.scripting.unit.canAttack = false;
+    model.scripting.unit.health = 333.0f;
+    auto bytes = project::serializeProject(model);
+    ASSERT_TRUE(bytes.ok()) << joinDiagnostics(bytes.diagnostics);
+
+    bool found = false;
+    const std::vector<uint8_t> legacy = modifyManifest(
+        *bytes,
+        [](std::string text) { return replaceAllText(text, "\"mode\":\"building\",", ""); },
+        &found);
+    ASSERT_TRUE(found);
+    ASSERT_FALSE(legacy.empty());
+    EXPECT_NE(legacy, *bytes);
+
+    auto loaded = project::deserializeProject(legacy);
+    ASSERT_TRUE(loaded.ok()) << joinDiagnostics(loaded.diagnostics);
+    EXPECT_EQ(loaded->scripting.unit.mode, UnitMode::Custom);
+    EXPECT_FALSE(loaded->scripting.unit.canMove);
+    EXPECT_FALSE(loaded->scripting.unit.canAttack);
+    EXPECT_EQ(loaded->scripting.unit.health, 333.0f);
+    EXPECT_EQ(loaded->scripting.unit.internalName, model.scripting.unit.internalName);
+}
+
 TEST(ScriptingProjectIoTest, InvalidScriptingDataIsRejectedSafely) {
     ScriptingFixture f = makeScriptingFixture();
     Model model = f.model;
@@ -2039,6 +2343,32 @@ TEST(ScriptingProjectIoTest, InvalidScriptingDataIsRejectedSafely) {
     EXPECT_TRUE(hasDiagContainingAny(traversalResult.diagnostics, Severity::Error,
                                      {"path", ".."}))
         << joinDiagnostics(traversalResult.diagnostics);
+
+    // Invalid mode type is rejected; unknown mode string safely falls back to Custom.
+    bool foundMode = false;
+    const std::vector<uint8_t> badModeType = modifyManifest(
+        *bytes,
+        [](std::string text) {
+            return replaceAllText(text, "\"mode\":\"custom\"", "\"mode\":123");
+        },
+        &foundMode);
+    ASSERT_TRUE(foundMode);
+    ASSERT_FALSE(badModeType.empty());
+    auto badModeTypeResult = project::deserializeProject(badModeType);
+    EXPECT_FALSE(badModeTypeResult.ok());
+    EXPECT_TRUE(hasError(badModeTypeResult.diagnostics));
+
+    const std::vector<uint8_t> unknownMode = modifyManifest(
+        *bytes,
+        [](std::string text) {
+            return replaceAllText(text, "\"mode\":\"custom\"", "\"mode\":\"future_mode\"");
+        },
+        &foundMode);
+    ASSERT_TRUE(foundMode);
+    ASSERT_FALSE(unknownMode.empty());
+    auto unknownModeResult = project::deserializeProject(unknownMode);
+    ASSERT_TRUE(unknownModeResult.ok()) << joinDiagnostics(unknownModeResult.diagnostics);
+    EXPECT_EQ(unknownModeResult->scripting.unit.mode, UnitMode::Custom);
 
     // NaN in scripting floats must be rejected.
     const std::string healthText = "1234.5";

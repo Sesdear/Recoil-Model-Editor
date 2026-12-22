@@ -108,6 +108,7 @@ void VisualEditorPanel::syncVisualForm() {
 
     visualSyncing_ = true;
     visualForm_->setModelCollisionSummary(m);
+    visualForm_->setModelWeaponSummary(m);
     visualForm_->setConfig(config);
     if (warning.isEmpty()) {
         visualForm_->setWarning(QString());

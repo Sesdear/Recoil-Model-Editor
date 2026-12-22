@@ -50,8 +50,22 @@ const char* scriptFileKindLabelRu(ScriptFileKind kind);
 bool parseScriptFileKindKey(const std::string& key, ScriptFileKind& out);
 std::vector<ScriptFileKind> allScriptFileKinds();
 
+enum class UnitMode {
+    Building,
+    CombatUnit,
+    NonCombatUnit,
+    Builder,
+    Aircraft,
+    NavalUnit,
+    Custom,
+};
+
 /// UnitDef parameters edited in the visual form and emitted to Lua.
 struct UnitConfig {
+    // Mode selected in the visual editor. Custom is the safe default for
+    // projects created before modes existed and never rewrites values by itself.
+    UnitMode mode = UnitMode::Custom;
+
     // Basic information
     std::string internalName = "unit";
     std::string displayName;
