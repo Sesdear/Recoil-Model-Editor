@@ -45,8 +45,8 @@ Notes:
   - --version accepts either 1.2.3 or v1.2.3; archive names always use vX.Y.Z.
   - Qt 6, Assimp, GLM, nlohmann-json, zlib and GTest must be discoverable by
     CMake (system packages or -DCMAKE_PREFIX_PATH via `-- <args>`).
-  - Qt and other shared-library runtime dependencies are NOT bundled. AppImage,
-    Flatpak, deb/rpm packaging and code signing are not implemented.
+  - Qt and other shared-library runtime dependencies are NOT bundled by this
+    script. Native packages and AppImage are built by the Release workflow.
 EOF
 }
 

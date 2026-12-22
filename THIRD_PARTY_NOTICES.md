@@ -1,10 +1,9 @@
 # Third-Party Notices
 
-The Recoil Model Editor project itself currently has **no license file selected**
-(there is no `LICENSE` file at the repository root). This document only lists the
-third-party components used by the project and the licenses/notices that apply to
-them. It does not grant a license for the project's own code and assets, and it is
-**not legal advice**; consult the upstream license texts and, if needed, a lawyer.
+The Recoil Model Editor project is distributed under the license in the root
+`LICENSE` file (GNU GPL version 3). This document lists the third-party
+components and notices that apply to them; it does not replace their own
+license texts.
 
 The project is built with CMake and uses the components below. Some are bundled in
 the repository (`third_party/stb`), others are resolved by the build system as

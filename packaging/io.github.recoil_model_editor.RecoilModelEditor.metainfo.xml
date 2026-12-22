@@ -2,7 +2,7 @@
 <component type="desktop-application">
   <id>io.github.recoil_model_editor.RecoilModelEditor</id>
   <metadata_license>CC0-1.0</metadata_license>
-  <project_license>LicenseRef-proprietary</project_license>
+  <project_license>GPL-3.0-only</project_license>
   <name>Recoil Model Editor</name>
   <summary>3D model editor and S3O/Lua package exporter for Recoil Engine</summary>
   <summary xml:lang="ru">3D-редактор моделей и экспортёр S3O/Lua-пакетов для Recoil Engine</summary>
