@@ -1,12 +1,19 @@
 name: Release
 
 # Builds Linux/Windows archives and publishes a GitHub Release when a version
-# tag matching vMAJOR.MINOR.PATCH is pushed. Branch pushes and pull requests
-# do not trigger this workflow, so they cannot publish a release.
+# tag matching vMAJOR.MINOR.PATCH is pushed. Manual runs and packaging-related
+# pull requests exercise the same packaging pipeline without publishing.
 on:
   push:
     tags:
       - 'v*.*.*'
+  pull_request:
+    paths:
+      - '.github/workflows/release.yml'
+      - 'CMakeLists.txt'
+      - 'scripts/package-*'
+      - 'packaging/**'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -17,20 +24,29 @@ concurrency:
 
 jobs:
   validate:
-    name: Validate release tag
+    name: Validate package version
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
-      - name: Validate tag format
+      - name: Determine package version
+        id: version
         shell: bash
         run: |
           set -euo pipefail
-          tag="${GITHUB_REF_NAME}"
+          # Only a pushed version tag can publish. Other events are dry runs.
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_TYPE" == tag ]]; then
+            tag="$GITHUB_REF_NAME"
+          else
+            tag="v0.0.0"
+          fi
           if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "::error::Tag '$tag' must match vMAJOR.MINOR.PATCH (for example v1.0.0)."
             exit 1
           fi
-          echo "Release tag: ${tag}"
+          echo "Package version: ${tag}"
+          echo "version=${tag}" >> "$GITHUB_OUTPUT"
 
   linux:
     name: Linux x86_64 build, test and package
@@ -40,7 +56,7 @@ jobs:
     container:
       image: fedora:44
     env:
-      QT_QPA_PLATFORM: offscreen
+      PACKAGE_VERSION: ${{ needs.validate.outputs.version }}
       LIBGL_ALWAYS_SOFTWARE: "1"
     steps:
       # The container image does not ship git (needed by checkout) or the
@@ -51,7 +67,8 @@ jobs:
           dnf install -y \
             git gcc-c++ cmake ninja-build \
             qt6-qtbase-devel assimp-devel glm-devel gtest-devel json-devel \
-            zlib-devel mesa-libGL-devel mesa-dri-drivers tar gzip
+            zlib-devel mesa-libGL-devel mesa-dri-drivers tar gzip \
+            xorg-x11-server-Xvfb xorg-x11-xauth
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -63,6 +80,7 @@ jobs:
           -DRME_BUILD_GUI=ON
           -DRME_BUILD_CLI=ON
           -DRME_BUILD_TESTS=ON
+          -DRME_TEST_QPA_PLATFORM=xcb
 
       - name: Build
         run: cmake --build build-pkg --parallel
@@ -70,21 +88,22 @@ jobs:
       - name: Run mandatory tests
         env:
           RME_CLI_BIN: "${{ github.workspace }}/build-pkg/rmodel"
-        run: ctest --test-dir build-pkg --output-on-failure
+          QT_QPA_PLATFORM: xcb
+        run: xvfb-run -a -s "-screen 0 1920x1080x24" ctest --test-dir build-pkg --output-on-failure
 
       - name: Package Linux x86_64
         run: >
-          scripts/package-linux.sh
+          bash scripts/package-linux.sh
           --build-dir build-pkg
           --dist-dir dist
-          --version "${GITHUB_REF_NAME}"
+          --version "${PACKAGE_VERSION}"
           --skip-tests
 
       - name: Verify Linux archive contents
         shell: bash
         run: |
           set -euo pipefail
-          tag="${GITHUB_REF_NAME}"
+          tag="${PACKAGE_VERSION}"
           archive="dist/RecoilModelEditor-${tag}-linux-x86_64.tar.gz"
           test -f "$archive"
           root="RecoilModelEditor-${tag}-linux-x86_64"
@@ -118,15 +137,18 @@ jobs:
     needs: validate
     runs-on: windows-latest
     timeout-minutes: 60
+    env:
+      PACKAGE_VERSION: ${{ needs.validate.outputs.version }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up MSYS2 (MINGW64)
-        uses: msys2/setup-msys2@f84a36b4009b96413f91c01441130855db9392e5 # v2.9.0
+        uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
         with:
           msystem: MINGW64
           update: true
+          cache: false
           install: >-
             mingw-w64-x86_64-gcc
             mingw-w64-x86_64-cmake
@@ -148,13 +170,13 @@ jobs:
             -File "$script_path" \
             -BuildDir build-pkg \
             -DistDir dist \
-            -Version "${GITHUB_REF_NAME}"
+            -Version "${PACKAGE_VERSION}"
 
       - name: Verify Windows archive contents
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $tag = $env:GITHUB_REF_NAME
+          $tag = $env:PACKAGE_VERSION
           $archive = "dist/RecoilModelEditor-$tag-windows-x86_64.zip"
           if (-not (Test-Path -LiteralPath $archive -PathType Leaf)) {
             throw "Missing Windows archive: $archive"
@@ -185,6 +207,10 @@ jobs:
             throw "Windows archive contains build/local files: $($forbidden.FullName -join ', ')"
           }
           & (Join-Path $root "bin/rmodel.exe") --version
+          if ($LASTEXITCODE -ne 0) { throw "Packaged CLI failed: $LASTEXITCODE" }
+          if (-not (Test-Path -LiteralPath (Join-Path $root "bin/platforms/qwindows.dll") -PathType Leaf)) {
+            throw "Windows archive is missing the Qt platform plugin qwindows.dll"
+          }
 
       - name: Upload Windows archive
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -196,9 +222,11 @@ jobs:
 
   checksums:
     name: Create SHA256 checksums
-    needs: [linux, windows]
+    needs: [validate, linux, windows]
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      PACKAGE_VERSION: ${{ needs.validate.outputs.version }}
     steps:
       - name: Download archives
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -211,7 +239,7 @@ jobs:
         working-directory: artifacts
         run: |
           set -euo pipefail
-          tag="${GITHUB_REF_NAME}"
+          tag="${PACKAGE_VERSION}"
           linux_archive="RecoilModelEditor-${tag}-linux-x86_64.tar.gz"
           windows_archive="RecoilModelEditor-${tag}-windows-x86_64.zip"
           checksums="RecoilModelEditor-${tag}-SHA256SUMS.txt"
@@ -231,7 +259,7 @@ jobs:
   release:
     name: Publish GitHub Release
     needs: checksums
-    if: success() && startsWith(github.ref, 'refs/tags/v')
+    if: success() && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
