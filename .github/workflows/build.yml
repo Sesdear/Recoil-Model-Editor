@@ -92,6 +92,7 @@ jobs:
         with:
           msystem: MINGW64
           update: true
+          cache: false
           install: >-
             mingw-w64-x86_64-gcc
             mingw-w64-x86_64-cmake
@@ -101,7 +102,7 @@ jobs:
             mingw-w64-x86_64-glm
             mingw-w64-x86_64-nlohmann-json
             mingw-w64-x86_64-zlib
-          cache: false
+        
 
       - name: Configure
         run: >
