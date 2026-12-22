@@ -199,9 +199,11 @@ if(RME_BUILD_TESTS)
                 target_compile_definitions(rme_gui_tests PRIVATE
                     RME_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/data"
                 )
+                # CI can use Xvfb/xcb for a real OpenGL context; keep offscreen as the local default.
+                set(RME_TEST_QPA_PLATFORM "offscreen" CACHE STRING "Qt platform for GUI tests")
                 add_test(NAME rme_gui_tests COMMAND rme_gui_tests)
                 set_tests_properties(rme_gui_tests PROPERTIES
-                    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_SCALE_FACTOR=1"
+                    ENVIRONMENT "QT_QPA_PLATFORM=${RME_TEST_QPA_PLATFORM};QT_SCALE_FACTOR=1"
                     LABELS gui
                     TIMEOUT 120
                 )
