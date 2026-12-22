@@ -234,8 +234,10 @@ OpenGL 3.3 Core). Рекомендуемый сценарий:
   `recoil-model-editor.exe`/`rmodel.exe`.
 - `tests.yml` — headless-конфигурация без Qt (`RME_BUILD_GUI=OFF`) на Ubuntu: сборка ядра, CLI и
   тестов, запуск CTest с `RME_CLI_BIN` и проверка бинарника `rmodel`.
-- `release.yml` — запускается по тегу версии `vX.Y.Z`: собирает Linux `tar.gz` и Windows `zip`,
-  вычисляет `SHA256SUMS` и публикует GitHub Release (подробнее — `packaging/README.md`).
+- `release.yml` — запускается только по тегу версии `vMAJOR.MINOR.PATCH`: собирает и проверяет
+  Linux `tar.gz` (с обязательным CTest), собирает и проверяет Windows `zip`, создаёт
+  `RecoilModelEditor-vX.Y.Z-SHA256SUMS.txt` и публикует GitHub Release с архивами и checksums
+  (подробнее — `packaging/README.md`).
 
 Workflow подготовлены статически и **не запускались** в этом репозитории; о фактическом
 прохождении можно судить только по результатам запусков на GitHub. О любых расхождениях имён

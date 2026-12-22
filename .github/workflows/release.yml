@@ -1,51 +1,47 @@
 name: Release
 
 # Builds Linux/Windows archives and publishes a GitHub Release when a version
-# tag (vX.Y.Z) is pushed. Pull requests and branch pushes do not trigger it.
+# tag matching vMAJOR.MINOR.PATCH is pushed. Branch pushes and pull requests
+# do not trigger this workflow, so they cannot publish a release.
 on:
   push:
     tags:
-      - 'v*'
+      - 'v*.*.*'
 
 permissions:
   contents: read
 
+concurrency:
+  group: "release-${{ github.ref }}"
+  cancel-in-progress: false
+
 jobs:
   validate:
-    name: Validate tag
+    name: Validate release tag
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 1
-      - name: Validate tag format and project version
+      - name: Validate tag format
         shell: bash
         run: |
           set -euo pipefail
           tag="${GITHUB_REF_NAME}"
           if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::Tag '$tag' must match vX.Y.Z (for example v0.1.0)."
+            echo "::error::Tag '$tag' must match vMAJOR.MINOR.PATCH (for example v1.0.0)."
             exit 1
           fi
-          project_version="$(sed -n 's/^[[:space:]]*project([^)]*VERSION[[:space:]]\+\([0-9][0-9A-Za-z._-]*\).*/\1/p' CMakeLists.txt | head -n 1)"
-          if [[ -z "$project_version" ]]; then
-            echo "::error::Could not read project VERSION from CMakeLists.txt."
-            exit 1
-          fi
-          if [[ "$tag" != "v${project_version}" ]]; then
-            echo "::error::Tag '$tag' does not match project version 'v${project_version}' from CMakeLists.txt."
-            exit 1
-          fi
+          echo "Release tag: ${tag}"
 
   linux:
-    name: Linux x86_64 package
+    name: Linux x86_64 build, test and package
     needs: validate
     runs-on: ubuntu-latest
     timeout-minutes: 60
     container:
       image: fedora:44
+    env:
+      QT_QPA_PLATFORM: offscreen
+      LIBGL_ALWAYS_SOFTWARE: "1"
     steps:
       # The container image does not ship git (needed by checkout) or the
       # toolchain; Ubuntu 24.04 would only provide Qt 6.4.2, below the >= 6.5
@@ -60,11 +56,55 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Build, test and package
+      - name: Configure (Release, GUI + CLI + tests)
+        run: >
+          cmake -S . -B build-pkg -G Ninja
+          -DCMAKE_BUILD_TYPE=Release
+          -DRME_BUILD_GUI=ON
+          -DRME_BUILD_CLI=ON
+          -DRME_BUILD_TESTS=ON
+
+      - name: Build
+        run: cmake --build build-pkg --parallel
+
+      - name: Run mandatory tests
         env:
-          QT_QPA_PLATFORM: offscreen
-          LIBGL_ALWAYS_SOFTWARE: "1"
-        run: scripts/package-linux.sh --build-dir build-pkg --dist-dir dist
+          RME_CLI_BIN: "${{ github.workspace }}/build-pkg/rmodel"
+        run: ctest --test-dir build-pkg --output-on-failure
+
+      - name: Package Linux x86_64
+        run: >
+          scripts/package-linux.sh
+          --build-dir build-pkg
+          --dist-dir dist
+          --version "${GITHUB_REF_NAME}"
+          --skip-tests
+
+      - name: Verify Linux archive contents
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          archive="dist/RecoilModelEditor-${tag}-linux-x86_64.tar.gz"
+          test -f "$archive"
+          root="RecoilModelEditor-${tag}-linux-x86_64"
+          listing="$(tar -tzf "$archive")"
+          for required in \
+              "${root}/QUICKSTART.md" \
+              "${root}/THIRD_PARTY_NOTICES.md" \
+              "${root}/usr/bin/recoil-model-editor" \
+              "${root}/usr/bin/rmodel" \
+              "${root}/usr/share/doc/RecoilModelEditor/THIRD_PARTY_NOTICES.md"; do
+            grep -Fxq "$required" <<<"$listing"
+          done
+          if grep -Eq '(^|/)(CMakeCache\.txt|CMakeFiles/|\.git/)|\.(log|tmp|dmp|bak)$' <<<"$listing"; then
+            echo "::error::Archive contains build or local files."
+            exit 1
+          fi
+          extract_dir="$(mktemp -d)"
+          tar -xzf "$archive" -C "$extract_dir"
+          "$extract_dir/${root}/usr/bin/rmodel" --version
+
       - name: Upload Linux archive
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -74,13 +114,14 @@ jobs:
           retention-days: 7
 
   windows:
-    name: Windows x86_64 package (MSYS2)
+    name: Windows x86_64 build and package (MSYS2)
     needs: validate
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
       - name: Set up MSYS2 (MINGW64)
         uses: msys2/setup-msys2@f84a36b4009b96413f91c01441130855db9392e5 # v2.9.0
         with:
@@ -95,17 +136,56 @@ jobs:
             mingw-w64-x86_64-glm
             mingw-w64-x86_64-nlohmann-json
             mingw-w64-x86_64-zlib
-      - name: Build and package
+
+      # The automated test suite uses a POSIX process harness and runs in the
+      # Linux job above; Windows builds the GUI and CLI executables and verifies
+      # the produced archive before it can be published.
+      - name: Build and package Windows x86_64
+        shell: msys2 {0}
+        run: |
+          script_path="$(cygpath -w "$PWD/scripts/package-windows.ps1")"
+          powershell.exe -NoProfile -ExecutionPolicy Bypass \
+            -File "$script_path" \
+            -BuildDir build-pkg \
+            -DistDir dist \
+            -Version "${GITHUB_REF_NAME}"
+
+      - name: Verify Windows archive contents
         shell: pwsh
         run: |
-          $env:MSYSTEM = "MINGW64"
-          $env:PATH = "C:\msys64\mingw64\bin;$env:PATH;C:\msys64\usr\bin"
-          pwsh -NoProfile -File scripts/package-windows.ps1
-      - name: Verify archive exists
-        shell: pwsh
-        run: |
-          $zip = Get-ChildItem -Path dist -Filter *.zip -File -ErrorAction SilentlyContinue
-          if (-not $zip) { throw "No ZIP archive was produced in dist/." }
+          $ErrorActionPreference = "Stop"
+          $tag = $env:GITHUB_REF_NAME
+          $archive = "dist/RecoilModelEditor-$tag-windows-x86_64.zip"
+          if (-not (Test-Path -LiteralPath $archive -PathType Leaf)) {
+            throw "Missing Windows archive: $archive"
+          }
+          $extract = Join-Path $env:RUNNER_TEMP "rme-windows-package"
+          if (Test-Path -LiteralPath $extract) {
+            Remove-Item -Recurse -Force -LiteralPath $extract
+          }
+          Expand-Archive -LiteralPath $archive -DestinationPath $extract -Force
+          $root = Join-Path $extract "RecoilModelEditor-$tag-windows-x86_64"
+          $required = @(
+            (Join-Path $root "bin/recoil-model-editor.exe"),
+            (Join-Path $root "bin/rmodel.exe"),
+            (Join-Path $root "QUICKSTART.md"),
+            (Join-Path $root "THIRD_PARTY_NOTICES.md")
+          )
+          foreach ($item in $required) {
+            if (-not (Test-Path -LiteralPath $item -PathType Leaf)) {
+              throw "Windows archive is missing required file: $item"
+            }
+          }
+          $forbidden = Get-ChildItem -LiteralPath $root -Recurse -File |
+            Where-Object {
+              $_.Name -in @("CMakeCache.txt", "CMakeUserPresets.json") -or
+              $_.Extension -in @(".log", ".tmp", ".dmp", ".bak")
+            }
+          if ($forbidden) {
+            throw "Windows archive contains build/local files: $($forbidden.FullName -join ', ')"
+          }
+          & (Join-Path $root "bin/rmodel.exe") --version
+
       - name: Upload Windows archive
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -115,7 +195,7 @@ jobs:
           retention-days: 7
 
   checksums:
-    name: SHA256 checksums
+    name: Create SHA256 checksums
     needs: [linux, windows]
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -125,21 +205,33 @@ jobs:
         with:
           path: artifacts
           merge-multiple: true
-      - name: Generate SHA256SUMS
+
+      - name: Generate and verify SHA256 checksums
+        shell: bash
         working-directory: artifacts
-        run: sha256sum *.tar.gz *.zip > SHA256SUMS
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          linux_archive="RecoilModelEditor-${tag}-linux-x86_64.tar.gz"
+          windows_archive="RecoilModelEditor-${tag}-windows-x86_64.zip"
+          checksums="RecoilModelEditor-${tag}-SHA256SUMS.txt"
+          test -f "$linux_archive"
+          test -f "$windows_archive"
+          sha256sum -- "$linux_archive" "$windows_archive" > "$checksums"
+          sha256sum --check "$checksums"
+
       - name: Upload checksums
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: checksums
-          path: artifacts/SHA256SUMS
+          path: artifacts/*-SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 7
 
   release:
     name: Publish GitHub Release
     needs: checksums
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: success() && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -150,16 +242,25 @@ jobs:
         with:
           path: release-assets
           merge-multiple: true
-      - name: Create GitHub Release
+
+      - name: Create GitHub Release for pushed tag
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+        shell: bash
         run: |
           set -euo pipefail
-          gh release create "${GITHUB_REF_NAME}" \
+          tag="${GITHUB_REF_NAME}"
+          linux_archive="release-assets/RecoilModelEditor-${tag}-linux-x86_64.tar.gz"
+          windows_archive="release-assets/RecoilModelEditor-${tag}-windows-x86_64.zip"
+          checksums="release-assets/RecoilModelEditor-${tag}-SHA256SUMS.txt"
+          for asset in "$linux_archive" "$windows_archive" "$checksums"; do
+            test -f "$asset"
+          done
+          gh release create "$tag" \
             --verify-tag \
-            --title "Recoil Model Editor ${GITHUB_REF_NAME}" \
+            --title "Recoil Model Editor ${tag}" \
             --generate-notes \
-            release-assets/*.tar.gz \
-            release-assets/*.zip \
-            release-assets/SHA256SUMS
+            "$linux_archive" \
+            "$windows_archive" \
+            "$checksums"

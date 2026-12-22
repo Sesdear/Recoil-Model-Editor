@@ -100,23 +100,23 @@ pwsh -File scripts/package-windows.ps1 -BuildDir build-windows -DistDir dist
 ```
 
 Параметры: `-BuildDir` (по умолчанию `build-windows`), `-DistDir` (по умолчанию `dist`),
-`-BuildType` (по умолчанию `Release`), `-Version` (по умолчанию из `CMakeLists.txt`),
-`-SkipConfigure`.
+`-BuildType` (по умолчанию `Release`), `-Version` (по умолчанию из `CMakeLists.txt`;
+допускается `v1.2.3` или `1.2.3`), `-SkipConfigure`.
 
 Что делает скрипт:
 
-1. Проверяет наличие `cmake`, `ninja`, `windeployqt`/`windeployqt6` и парсит версию проекта.
+1. Проверяет наличие `cmake`, `ninja`, `windeployqt`/`windeployqt6` и определяет версию проекта.
 2. Конфигурирует `build-windows` с `-G Ninja -DCMAKE_BUILD_TYPE=Release -DRME_BUILD_GUI=ON
    -DRME_BUILD_CLI=ON -DRME_BUILD_TESTS=OFF`, собирает проект.
-3. Удаляет прошлый `dist/recoil-model-editor-<version>-windows-<arch>/`, выполняет
+3. Удаляет прошлый `dist/RecoilModelEditor-v<version>-windows-<arch>/`, выполняет
    `cmake --install <build> --prefix <stage>`.
 4. Запускает `windeployqt` (или `windeployqt6`) `--release --no-translations --dir <stage>/bin
-   <stage>/bin/recoil-model-editor.exe`, копирует найденные в `PATH` MinGW runtime DLL и
-   `libassimp*.dll`.
-5. Копирует `README.md`, `README.ru.md` и `THIRD_PARTY_NOTICES.md` (если присутствуют в
-   репозитории), `docs/*.md`, `WINDOWS_PACKAGING.md`, создаёт `BUILD_INFO.txt`.
-6. Упаковывает staging-каталог в `dist/recoil-model-editor-<version>-windows-<arch>.zip` через
-   `Compress-Archive`.
+   <stage>/bin/recoil-model-editor.exe`, копирует runtime DLL MinGW и транзитивные зависимости
+   `libassimp*.dll`/`libminizip*.dll`/`libzlib*.dll` и т. п. из префикса MSYS2.
+5. Копирует `QUICKSTART.md`, `THIRD_PARTY_NOTICES.md`, `README.md`/`README.ru.md` (при наличии),
+   `docs/*.md`, `WINDOWS_PACKAGING.md`, создаёт `BUILD_INFO.txt` и проверяет обязательные файлы.
+6. Упаковывает staging-каталог в
+   `dist/RecoilModelEditor-v<version>-windows-<arch>.zip` через `Compress-Archive`.
 
 Ограничения скрипта:
 
@@ -127,24 +127,25 @@ pwsh -File scripts/package-windows.ps1 -BuildDir build-windows -DistDir dist
 - Desktop-файл, AppStream-метаданные и SVG-иконка относятся к Linux-интеграции; для Windows они
   не используются (иконка GUI встроена в ресурсы Qt-приложения).
 
-CI: `.github/workflows/release.yml` по тегу `vX.Y.Z` запускает этот скрипт в
+CI: `.github/workflows/release.yml` по тегу `vMAJOR.MINOR.PATCH` запускает этот скрипт в
 `windows-latest` с MSYS2 MINGW64 (пакеты ставятся через `msys2/setup-msys2`) и загружает
-полученный ZIP как артефакт. Задание CI на Windows локально не проверялось; тесты в нём не
-запускаются (они выполняются в Linux-задании).
+полученный ZIP как артефакт. Задание CI на Windows локально не проверялось; автоматические
+тесты в нём не запускаются (они выполняются в Linux-задании).
 
 ## 5. Структура портативного пакета (ожидаемая)
 
 ```
-recoil-model-editor-<version>-windows-<arch>/
+RecoilModelEditor-v<version>-windows-<arch>/
 ├── bin/
 │   ├── recoil-model-editor.exe
 │   ├── rmodel.exe
 │   ├── Qt6*.dll, platforms/, styles/, ...   # windeployqt
-│   └── libassimp*.dll, libgcc_s_seh-1.dll, libstdc++-6.dll, libwinpthread-1.dll, ...
+│   └── libassimp*.dll, libminizip*.dll, libzlib*.dll, libgcc_s_seh-1.dll, libstdc++-6.dll, libwinpthread-1.dll, ...
 ├── docs/*.md
 ├── README.md
 ├── README.ru.md              # если присутствует в репозитории
-├── THIRD_PARTY_NOTICES.md    # если присутствует в репозитории
+├── QUICKSTART.md
+├── THIRD_PARTY_NOTICES.md
 ├── WINDOWS_PACKAGING.md
 └── BUILD_INFO.txt
 ```

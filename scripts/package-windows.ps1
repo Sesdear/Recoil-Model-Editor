@@ -10,11 +10,13 @@
     The script configures a Release build with the GUI and CLI enabled, builds
     it, installs into a staging directory with `cmake --install --prefix`,
     deploys Qt runtime DLLs next to recoil-model-editor.exe using windeployqt,
-    and creates a portable ZIP. The automated test suite currently uses a POSIX
-    test harness and is built/run on Linux only, so RME_BUILD_TESTS is disabled
-    in the Windows package build. The ZIP includes README.md, README.ru.md and
-    THIRD_PARTY_NOTICES.md (when present in the repo), docs/*.md and the Windows
-    packaging notes.
+    resolves remaining MinGW/Assimp runtime DLL dependencies with objdump, and
+    creates a portable ZIP named RecoilModelEditor-v<version>-windows-<arch>.zip.
+    The automated test suite currently uses a POSIX test harness and is
+    built/run on Linux only, so RME_BUILD_TESTS is disabled in the Windows
+    package build. The ZIP includes QUICKSTART.md, THIRD_PARTY_NOTICES.md,
+    README.md, README.ru.md (when present), docs/*.md and the Windows packaging
+    notes.
 
     This script was authored on Linux and has NOT been executed in this
     environment. It does not create an MSI/NSIS installer, does not bundle
@@ -69,6 +71,56 @@ function Copy-OptionalFile([string]$Source, [string]$Destination) {
     }
 }
 
+function Copy-ToolchainDependencies([string]$StageRootDir, [string]$ToolchainBin) {
+    if ([string]::IsNullOrWhiteSpace($ToolchainBin)) { return }
+    $objdumpCmd = Get-Command "objdump" -ErrorAction SilentlyContinue
+    $objdumpPath = $null
+    if ($objdumpCmd) {
+        $objdumpPath = $objdumpCmd.Source
+    } else {
+        $candidate = Join-Path $ToolchainBin "objdump.exe"
+        if (Test-Path -LiteralPath $candidate -PathType Leaf) {
+            $objdumpPath = $candidate
+        }
+    }
+    if (-not $objdumpPath) {
+        Write-Warning "objdump was not found; skipping recursive DLL dependency scan."
+        return
+    }
+
+    $stageBin = Join-Path $StageRootDir "bin"
+    $queue = New-Object System.Collections.Queue
+    Get-ChildItem -LiteralPath $StageRootDir -Recurse -File | Where-Object {
+        $_.Extension -ieq ".exe" -or $_.Extension -ieq ".dll"
+    } | ForEach-Object { $queue.Enqueue($_.FullName) }
+
+    $seen = @{}
+    while ($queue.Count -gt 0) {
+        $file = $queue.Dequeue()
+        if ($seen.ContainsKey($file)) { continue }
+        $seen[$file] = $true
+        $imports = $null
+        try {
+            $imports = & $objdumpPath -p $file 2>$null
+        } catch {
+            continue
+        }
+        if ($LASTEXITCODE -ne 0) { continue }
+        foreach ($line in @($imports)) {
+            if ($line -match '^\s*DLL Name:\s*(.+?)\s*$') {
+                $dll = $Matches[1]
+                $dest = Join-Path $stageBin $dll
+                if (Test-Path -LiteralPath $dest -PathType Leaf) { continue }
+                $source = Join-Path $ToolchainBin $dll
+                if (Test-Path -LiteralPath $source -PathType Leaf) {
+                    Copy-Item -Force -LiteralPath $source -Destination $dest
+                    $queue.Enqueue($dest)
+                }
+            }
+        }
+    }
+}
+
 Require-Command "cmake"
 Require-Command "ninja"
 
@@ -88,6 +140,12 @@ if ([string]::IsNullOrWhiteSpace($Version)) {
     } else {
         throw "Could not parse project VERSION from CMakeLists.txt; pass -Version."
     }
+}
+if (-not $Version.StartsWith("v")) {
+    $Version = "v$Version"
+}
+if ($Version -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') {
+    throw "Version '$Version' must match vMAJOR.MINOR.PATCH (or MAJOR.MINOR.PATCH)."
 }
 
 $ConfigureArgs = @(
@@ -113,7 +171,7 @@ Write-Host "==> Building"
 if ($LASTEXITCODE -ne 0) { throw "cmake build failed with exit code $LASTEXITCODE" }
 
 $Arch = if ($env:MSYSTEM -match 'ARM64') { "arm64" } else { "x86_64" }
-$PkgName = "recoil-model-editor-$Version-windows-$Arch"
+$PkgName = "RecoilModelEditor-$Version-windows-$Arch"
 $StageRoot = Join-Path $DistDir $PkgName
 $ArchivePath = Join-Path $DistDir "$PkgName.zip"
 
@@ -173,7 +231,25 @@ if ($assimpFound) {
     Write-Warning "libassimp*.dll was not found on PATH; copy the Assimp runtime DLL into the bin directory manually if the CLI fails to start."
 }
 
-foreach ($doc in @("README.md", "README.ru.md", "THIRD_PARTY_NOTICES.md")) {
+# Resolve remaining runtime DLL imports (Assimp -> minizip/zlib, Qt, MinGW)
+# from the same MSYS2 toolchain prefix so the portable package is self-contained.
+$CMakeCmd = Get-Command "cmake" -ErrorAction SilentlyContinue
+if ($CMakeCmd) {
+    $ToolchainBin = Split-Path -Parent $CMakeCmd.Source
+    Write-Host "==> Bundling remaining runtime DLL dependencies from $ToolchainBin"
+    Copy-ToolchainDependencies $StageRoot $ToolchainBin
+}
+
+$QuickStart = Join-Path $RootDir "packaging/QUICKSTART.md"
+$Notices = Join-Path $RootDir "THIRD_PARTY_NOTICES.md"
+foreach ($requiredFile in @($QuickStart, $Notices)) {
+    if (-not (Test-Path -LiteralPath $requiredFile -PathType Leaf)) {
+        throw "Required packaging file is missing: $requiredFile"
+    }
+}
+Copy-Item -Force -LiteralPath $QuickStart -Destination (Join-Path $StageRoot "QUICKSTART.md")
+Copy-Item -Force -LiteralPath $Notices -Destination (Join-Path $StageRoot "THIRD_PARTY_NOTICES.md")
+foreach ($doc in @("README.md", "README.ru.md")) {
     Copy-OptionalFile (Join-Path $RootDir $doc) $StageRoot
 }
 $DocsStage = Join-Path $StageRoot "docs"
@@ -192,6 +268,17 @@ $BuildInfo = @(
     "MSYSTEM: $($env:MSYSTEM)"
 )
 Set-Content -Path (Join-Path $StageRoot "BUILD_INFO.txt") -Value $BuildInfo -Encoding UTF8
+
+foreach ($required in @(
+    (Join-Path $StageRoot "bin/recoil-model-editor.exe"),
+    (Join-Path $StageRoot "bin/rmodel.exe"),
+    (Join-Path $StageRoot "QUICKSTART.md"),
+    (Join-Path $StageRoot "THIRD_PARTY_NOTICES.md")
+)) {
+    if (-not (Test-Path -LiteralPath $required -PathType Leaf)) {
+        throw "Staged package is missing required file: $required"
+    }
+}
 
 Write-Host "==> Creating archive $ArchivePath"
 if (Test-Path $ArchivePath) { Remove-Item -Force -Path $ArchivePath }

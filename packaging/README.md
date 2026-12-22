@@ -11,6 +11,7 @@ Windows-пакета. Скрипты используют штатные цел�
 | `recoil-model-editor.desktop` | Desktop Entry (`Exec=recoil-model-editor`, `Icon=recoil-model-editor`, `Categories=Graphics;3DGraphics;Development;`) |
 | `icons/recoil-model-editor.svg` | Scalable-иконка приложения (изометрический куб с осями), устанавливается в `hicolor/scalable/apps` |
 | `io.github.recoil_model_editor.RecoilModelEditor.metainfo.xml` | AppStream-метаданные (`component type="desktop-application"`, `launchable` = desktop-id, `<binary>recoil-model-editor</binary>`) |
+| `QUICKSTART.md` | Короткая инструкция по распаковке, запуску и проверке контрольных сумм; копируется в корень архивов |
 | `windows/README.md` | Сборка и развёртывание в Windows (MSYS2 + `windeployqt`) |
 
 Скрипты упаковки находятся в `scripts/`:
@@ -50,10 +51,11 @@ scripts/package-linux.sh [options] [-- <extra cmake configure args>]
    (генератор `Ninja`, если `ninja` доступен в `PATH`).
 3. Сборка `cmake --build <build-dir> --parallel <jobs>`.
 4. `ctest --test-dir <build-dir> --output-on-failure`, если не указан `--skip-tests`.
-5. Очистка/создание каталога `dist/recoil-model-editor-<version>-linux-<arch>/` и установка:
+5. Очистка/создание каталога `dist/RecoilModelEditor-v<version>-linux-<arch>/` и установка:
    `cmake --install <build-dir> --prefix <stage>/usr`.
-6. Копирование desktop-файла, иконки, metainfo и документации в `usr/share/...`.
-7. Создание архива `dist/recoil-model-editor-<version>-linux-<arch>.tar.gz`.
+6. Копирование desktop-файла, иконки, metainfo, `QUICKSTART.md` и `THIRD_PARTY_NOTICES.md` в
+   корень архива и в `usr/share/...`, а также документации в `usr/share/doc/RecoilModelEditor/`.
+7. Создание архива `dist/RecoilModelEditor-v<version>-linux-<arch>.tar.gz`.
 
 Опции: `--build-dir DIR` (по умолчанию `build-release`), `--dist-dir DIR` (по умолчанию `dist`),
 `--version VER`, `--build-type TYPE` (по умолчанию `Release`), `--jobs N`, `--skip-tests`,
@@ -83,7 +85,9 @@ scripts/package-linux.sh --build-dir build-pkg --skip-tests -- \
 ### Состав staging-дерева
 
 ```
-recoil-model-editor-<version>-linux-<arch>/
+RecoilModelEditor-v<version>-linux-<arch>/
+├── QUICKSTART.md
+├── THIRD_PARTY_NOTICES.md
 └── usr/
     ├── bin/
     │   ├── recoil-model-editor        # GUI (OpenGL 3.3 Core, Qt 6)
@@ -95,7 +99,8 @@ recoil-model-editor-<version>-linux-<arch>/
         └── doc/RecoilModelEditor/
             ├── README.md              # устанавливается CMake (CMAKE_INSTALL_DOCDIR)
             ├── README.ru.md           # если присутствует в репозитории
-            ├── THIRD_PARTY_NOTICES.md  # если присутствует в репозитории
+            ├── THIRD_PARTY_NOTICES.md
+            ├── QUICKSTART.md
             ├── PACKAGING.md
             ├── BUILD_INFO.txt
             └── docs/*.md
@@ -104,9 +109,9 @@ recoil-model-editor-<version>-linux-<arch>/
 Распаковка и запуск без установки:
 
 ```bash
-tar -xzf dist/recoil-model-editor-0.1.0-linux-x86_64.tar.gz
-./recoil-model-editor-0.1.0-linux-x86_64/usr/bin/recoil-model-editor
-./recoil-model-editor-0.1.0-linux-x86_64/usr/bin/rmodel --help
+tar -xzf dist/RecoilModelEditor-v0.1.0-linux-x86_64.tar.gz
+./RecoilModelEditor-v0.1.0-linux-x86_64/usr/bin/recoil-model-editor
+./RecoilModelEditor-v0.1.0-linux-x86_64/usr/bin/rmodel --help
 ```
 
 Для интеграции в систему staging-дерево устанавливается в корень `/` (или упаковывается в
@@ -144,10 +149,11 @@ tar -xzf dist/recoil-model-editor-0.1.0-linux-x86_64.tar.gz
 - запускается из окружения MSYS2, где доступны `cmake`, `ninja`, `windeployqt`;
 - конфигурирует `Release` с GUI и CLI (без тестов: тестовая обвязка пока требует POSIX),
   собирает, устанавливает в staging через `cmake --install --prefix`, разворачивает Qt рядом с
-  `recoil-model-editor.exe` через `windeployqt`, копирует `rmodel.exe`, `README.md`,
-  `README.ru.md` и `THIRD_PARTY_NOTICES.md` (если присутствуют), `docs/*.md`, заметки по упаковке
-  для Windows и при возможности runtime DLL MinGW/Assimp;
-- создаёт `dist/recoil-model-editor-<version>-windows-<arch>.zip`.
+  `recoil-model-editor.exe` через `windeployqt`, копирует оставшиеся runtime DLL MinGW/Assimp
+  (включая транзитивные зависимости по таблицам импорта PE), `QUICKSTART.md`,
+  `THIRD_PARTY_NOTICES.md`, `README.md`/`README.ru.md` при наличии, `docs/*.md` и заметки по
+  упаковке для Windows;
+- создаёт `dist/RecoilModelEditor-v<version>-windows-<arch>.zip`.
 
 Он **не проверялся** в текущей Linux-среде; MSI/NSIS-инсталлятор и подпись кода не
 предусмотрены. При первом запуске на Windows проверьте наличие DLL (запустите `rmodel.exe --help`
@@ -157,12 +163,20 @@ tar -xzf dist/recoil-model-editor-0.1.0-linux-x86_64.tar.gz
 
 Файл `.github/workflows/release.yml` описывает релизный workflow GitHub Actions:
 
-- запускается только по тегу вида `vX.Y.Z` (`v*` в триггере), тег дополнительно проверяется на
-  соответствие `^v[0-9]+\.[0-9]+\.[0-9]+$` и версии `project(... VERSION ...)` из `CMakeLists.txt`;
-- в контейнере `fedora:44` (Qt ≥ 6.5) собирает и упаковывает Linux `tar.gz` (`scripts/package-linux.sh` с тестами);
-- на Windows (MSYS2 MINGW64) собирает портативный `zip` (`scripts/package-windows.ps1`); тесты в
-  этом задании не запускаются, они выполняются в Linux-задании;
-- вычисляет `SHA256SUMS` для обоих архивов и публикует GitHub Release через `gh release create`.
+- запускается только по тегу вида `vMAJOR.MINOR.PATCH` (`v*.*.*` в триггере); тег
+  дополнительно проверяется на соответствие `^v[0-9]+\.[0-9]+\.[0-9]+$`. Обычный push в ветку
+  и Pull Request этот workflow не запускают;
+- в контейнере `fedora:44` (Qt ≥ 6.5) собирает GUI+CLI+тесты, обязательно запускает CTest,
+  упаковывает `RecoilModelEditor-vX.Y.Z-linux-x86_64.tar.gz` (`scripts/package-linux.sh`) и
+  проверяет содержимое архива и запуск `rmodel --version`;
+- на Windows (MSYS2 MINGW64) собирает и упаковывает
+  `RecoilModelEditor-vX.Y.Z-windows-x86_64.zip` (`scripts/package-windows.ps1`), проверяет
+  состав архива и запуск `rmodel.exe --version`; автоматические тесты выполняются в
+  Linux-задании, поскольку тестовая обвязка использует POSIX API;
+- создаёт `RecoilModelEditor-vX.Y.Z-SHA256SUMS.txt` для обоих архивов и публикует GitHub Release,
+  связанный с отправленным тегом, через `gh release create --verify-tag`, прикрепляя оба архива
+  и файл контрольных сумм. Задание публикации зависит от успешного завершения сборки, тестов,
+  упаковки и checksums, поэтому при любой ошибке Release не создаётся.
 
 Workflow не выполнялся в этой среде разработки: конфигурация CI и реальные сборки на
 GitHub-hosted runners (особенно Windows) требуют проверки после первого запуска. Локально можно

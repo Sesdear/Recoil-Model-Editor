@@ -12,7 +12,8 @@ Usage: scripts/package-linux.sh [options] [-- <extra cmake configure args>]
 
 Builds Recoil Model Editor (GUI + CLI) in Release mode (unless --build-type is
 given), optionally runs ctest, stages the install tree with desktop entry, icon
-and AppStream metainfo, and creates a tar.gz archive in the dist directory.
+and AppStream metainfo, and creates
+RecoilModelEditor-v<version>-linux-<arch>.tar.gz in the dist directory.
 
 Options:
   --build-dir DIR     Build directory (default: <repo>/build-release)
@@ -33,13 +34,15 @@ Environment:
 
 Notes:
   - The script calls `cmake --install <build-dir> --prefix <stage>/usr`; the
-    staged tree contains usr/bin/{recoil-model-editor,rmodel},
+    staged tree contains QUICKSTART.md and THIRD_PARTY_NOTICES.md at the archive
+    root, usr/bin/{recoil-model-editor,rmodel},
     usr/share/applications/recoil-model-editor.desktop,
     usr/share/icons/hicolor/scalable/apps/recoil-model-editor.svg,
     usr/share/metainfo/io.github.recoil_model_editor.RecoilModelEditor.metainfo.xml
     and usr/share/doc/RecoilModelEditor/ (README.md, README.ru.md and
-    THIRD_PARTY_NOTICES.md when present in the repo, PACKAGING.md, BUILD_INFO.txt
-    and docs/*.md).
+    THIRD_PARTY_NOTICES.md when present in the repo, QUICKSTART.md, PACKAGING.md,
+    BUILD_INFO.txt and docs/*.md).
+  - --version accepts either 1.2.3 or v1.2.3; archive names always use vX.Y.Z.
   - Qt 6, Assimp, GLM, nlohmann-json, zlib and GTest must be discoverable by
     CMake (system packages or -DCMAKE_PREFIX_PATH via `-- <args>`).
   - Qt and other shared-library runtime dependencies are NOT bundled. AppImage,
@@ -132,13 +135,16 @@ if [ -z "$VERSION" ]; then
     VERSION="$(sed -n 's/^[[:space:]]*project([^)]*VERSION[[:space:]]\+\([0-9][0-9A-Za-z._-]*\).*/\1/p' "${ROOT_DIR}/CMakeLists.txt" | head -n 1)"
     [ -n "$VERSION" ] || die "could not parse project VERSION from CMakeLists.txt; pass --version"
 fi
+VERSION_TAG="v${VERSION#v}"
 
 command -v cmake >/dev/null 2>&1 || die "cmake not found in PATH"
 [ -f "${ROOT_DIR}/CMakeLists.txt" ] || die "CMakeLists.txt not found in ${ROOT_DIR}"
 for required in \
     "${ROOT_DIR}/packaging/recoil-model-editor.desktop" \
     "${ROOT_DIR}/packaging/icons/recoil-model-editor.svg" \
-    "${ROOT_DIR}/packaging/io.github.recoil_model_editor.RecoilModelEditor.metainfo.xml"; do
+    "${ROOT_DIR}/packaging/io.github.recoil_model_editor.RecoilModelEditor.metainfo.xml" \
+    "${ROOT_DIR}/packaging/QUICKSTART.md" \
+    "${ROOT_DIR}/THIRD_PARTY_NOTICES.md"; do
     [ -f "$required" ] || die "missing packaging file: $required"
 done
 
@@ -190,7 +196,7 @@ else
 fi
 
 ARCH="$(uname -m)"
-PKG_NAME="recoil-model-editor-${VERSION}-linux-${ARCH}"
+PKG_NAME="RecoilModelEditor-${VERSION_TAG}-linux-${ARCH}"
 PKG_DIR="${DIST_DIR}/${PKG_NAME}"
 ARCHIVE_PATH="${DIST_DIR}/${PKG_NAME}.tar.gz"
 
@@ -223,13 +229,17 @@ if [ -d "${ROOT_DIR}/docs" ]; then
     find "${ROOT_DIR}/docs" -maxdepth 1 -type f -name '*.md' -exec install -m644 {} \
         "${DOC_DIR}/docs/" \;
 fi
-for doc in README.md README.ru.md THIRD_PARTY_NOTICES.md; do
+for doc in README.md README.ru.md; do
     copy_doc_if_exists "${ROOT_DIR}/${doc}" "$DOC_DIR"
 done
+install -m644 "${ROOT_DIR}/THIRD_PARTY_NOTICES.md" "${DOC_DIR}/THIRD_PARTY_NOTICES.md"
+install -m644 "${ROOT_DIR}/packaging/QUICKSTART.md" "${DOC_DIR}/QUICKSTART.md"
 install -m644 "${ROOT_DIR}/packaging/README.md" "${DOC_DIR}/PACKAGING.md"
+install -m644 "${ROOT_DIR}/packaging/QUICKSTART.md" "${PKG_DIR}/QUICKSTART.md"
+install -m644 "${ROOT_DIR}/THIRD_PARTY_NOTICES.md" "${PKG_DIR}/THIRD_PARTY_NOTICES.md"
 
 {
-    echo "Recoil Model Editor ${VERSION}"
+    echo "Recoil Model Editor ${VERSION_TAG}"
     echo "Build type: ${BUILD_TYPE}"
     echo "Built: $(date -u '+%Y-%m-%dT%H:%M:%SZ')"
     echo "Host: $(uname -srm)"
@@ -237,6 +247,11 @@ install -m644 "${ROOT_DIR}/packaging/README.md" "${DOC_DIR}/PACKAGING.md"
         echo "Compiler: $("${CXX:-c++}" --version | head -n 1)"
     fi
 } > "${DOC_DIR}/BUILD_INFO.txt"
+
+if find "$PKG_DIR" \( -name 'CMakeCache.txt' -o -name '*.log' -o -name '*.tmp' \
+        -o -name '*.dmp' -o -name '*.bak' -o -name '*.swp' \) -print -quit | grep -q .; then
+    die "staging directory contains build or local files"
+fi
 
 log "Creating archive ${ARCHIVE_PATH}"
 rm -f -- "$ARCHIVE_PATH"
