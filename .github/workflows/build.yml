@@ -41,7 +41,8 @@ jobs:
           dnf install -y \
             git gcc-c++ cmake ninja-build \
             qt6-qtbase-devel assimp-devel glm-devel gtest-devel json-devel \
-            zlib-devel mesa-libGL-devel mesa-dri-drivers
+            zlib-devel mesa-libGL-devel mesa-dri-drivers \
+            xorg-x11-server-Xvfb xorg-x11-xauth xcb-util-cursor
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -53,6 +54,7 @@ jobs:
           -DRME_BUILD_GUI=ON
           -DRME_BUILD_CLI=ON
           -DRME_BUILD_TESTS=ON
+          -DRME_TEST_QPA_PLATFORM=xcb
 
       - name: Build
         run: cmake --build build --parallel
@@ -60,7 +62,8 @@ jobs:
       - name: Run tests
         env:
           RME_CLI_BIN: "${{ github.workspace }}/build/rmodel"
-        run: ctest --test-dir build --output-on-failure
+          LIBGL_ALWAYS_SOFTWARE: "1"
+        run: xvfb-run -a -s '-screen 0 1920x1080x24' ctest --test-dir build --output-on-failure
 
       - name: Verify executables
         run: test -x build/recoil-model-editor && test -x build/rmodel
