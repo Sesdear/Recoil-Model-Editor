@@ -1195,13 +1195,13 @@ return { tank = unitDef }
 }
 
 TEST(ScriptingUnitModesTest, BuildingDefaultsToImmobileAndEmitsNoModeKeys) {
-    EXPECT_EQ(unitModeKey(UnitMode::Building), "building");
-    EXPECT_EQ(unitModeKey(UnitMode::CombatUnit), "combat_unit");
-    EXPECT_EQ(unitModeKey(UnitMode::NonCombatUnit), "non_combat_unit");
-    EXPECT_EQ(unitModeKey(UnitMode::Builder), "builder");
-    EXPECT_EQ(unitModeKey(UnitMode::Aircraft), "aircraft");
-    EXPECT_EQ(unitModeKey(UnitMode::NavalUnit), "naval_unit");
-    EXPECT_EQ(unitModeKey(UnitMode::Custom), "custom");
+    EXPECT_STREQ(unitModeKey(UnitMode::Building), "building");
+    EXPECT_STREQ(unitModeKey(UnitMode::CombatUnit), "combat_unit");
+    EXPECT_STREQ(unitModeKey(UnitMode::NonCombatUnit), "non_combat_unit");
+    EXPECT_STREQ(unitModeKey(UnitMode::Builder), "builder");
+    EXPECT_STREQ(unitModeKey(UnitMode::Aircraft), "aircraft");
+    EXPECT_STREQ(unitModeKey(UnitMode::NavalUnit), "naval_unit");
+    EXPECT_STREQ(unitModeKey(UnitMode::Custom), "custom");
 
     UnitMode parsed = UnitMode::Custom;
     EXPECT_TRUE(parseUnitModeKey("building", parsed));

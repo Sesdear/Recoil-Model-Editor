@@ -119,9 +119,20 @@ jobs:
         run: |
           set -euo pipefail
           package="dist/RecoilModelEditor-${PACKAGE_TAG}-fedora44-x86_64.rpm"
-          rpm -qpl "$package"
+          rpm -qpl "$package" | tee rpm-files.txt
+          if grep -Ex '/usr|/usr/bin|/usr/share|/usr/share/applications|/usr/share/doc|/usr/share/metainfo|/usr/share/icons|/usr/share/icons/hicolor|/usr/share/icons/hicolor/scalable|/usr/share/icons/hicolor/scalable/apps' rpm-files.txt; then
+            echo "::error::RPM must not own shared system directories"
+            exit 1
+          fi
           rpm -qp --requires "$package"
+          shared_dirs=(/usr /usr/bin /usr/share)
+          for dir in /usr/share/applications /usr/share/doc /usr/share/metainfo /usr/share/icons; do
+            if [[ -d "$dir" ]]; then shared_dirs+=("$dir"); fi
+          done
+          stat -c '%n %u:%g %a' "${shared_dirs[@]}" > system-dirs-before.txt
           dnf install -y "./$package"
+          stat -c '%n %u:%g %a' "${shared_dirs[@]}" > system-dirs-after.txt
+          diff -u system-dirs-before.txt system-dirs-after.txt
           rmodel --version
           test -x /usr/bin/recoil-model-editor
           test -f /usr/share/applications/recoil-model-editor.desktop

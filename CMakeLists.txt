@@ -247,7 +247,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND RME_BUILD_GUI AND RME_BUILD_CLI)
     set(CPACK_RPM_PACKAGE_GROUP "Applications/Multimedia")
     set(CPACK_RPM_PACKAGE_AUTOREQPROV ON)
     set(CPACK_RPM_PACKAGE_REQUIRES "qt6-qtbase-gui")
+    # Do not claim ownership of shared system directories in the RPM.
     set(CPACK_RPM_EXCLUDE_FROM_AUTO_FILELIST_ADDITION
+        "/usr/share/applications" "/usr/share/doc"
         "/usr/share/metainfo" "/usr/share/icons" "/usr/share/icons/hicolor"
         "/usr/share/icons/hicolor/scalable" "/usr/share/icons/hicolor/scalable/apps")
     include(CPack)

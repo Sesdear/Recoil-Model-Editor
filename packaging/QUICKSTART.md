@@ -13,8 +13,21 @@ tar -xzf RecoilModelEditor-vX.Y.Z-linux-x86_64.tar.gz
 ./RecoilModelEditor-vX.Y.Z-linux-x86_64/usr/bin/rmodel --help
 ```
 
-`rmodel` не требует Qt и OpenGL. Для установки в систему скопируйте содержимое `usr/` в `/`
-(например, `sudo cp -a .../usr/. /usr/`); файлы рабочего стола и иконка находятся в `usr/share/`.
+`rmodel` не требует Qt и OpenGL. Для системной установки используйте RPM или DEB
+для своего дистрибутива:
+
+```bash
+# Fedora (RPM)
+sudo dnf install ./RecoilModelEditor-vX.Y.Z-fedora44-x86_64.rpm
+# Debian 13 (DEB)
+sudo apt install ./RecoilModelEditor-vX.Y.Z-debian13-x86_64.deb
+# Ubuntu 26.04 (DEB)
+sudo apt install ./RecoilModelEditor-vX.Y.Z-ubuntu26.04-x86_64.deb
+```
+
+**Не копируйте `usr/` из архива в системный `/usr` и не распаковывайте архив в `/`
+от root:** сохранение чужих владельцев, прав и SELinux-контекстов может повредить
+загрузку Linux. Распакованный архив запускайте только из отдельного каталога.
 
 ## Windows x86_64
 
@@ -38,4 +51,4 @@ sha256sum -c RecoilModelEditor-vX.Y.Z-SHA256SUMS.txt
 ```
 
 Сторонние компоненты и их лицензии перечислены в `THIRD_PARTY_NOTICES.md` (также в
-`usr/share/doc/RecoilModelEditor/` в Linux-архиве). Лицензия самого проекта пока не выбрана.
+`usr/share/doc/RecoilModelEditor/` в Linux-архиве). Лицензия самого проекта — GPL-3.0-only (см. LICENSE).
